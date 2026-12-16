@@ -1,0 +1,3 @@
+add_library(BoardSupport_GPEC2A STATIC BoardSupportGPEC2A.cpp)
+target_include_directories(BoardSupport_GPEC2A PRIVATE ../Common)
+target_link_libraries(BoardSupport_GPEC2A PUBLIC IBoardSupport PRIVATE mpc_build_options)

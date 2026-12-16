@@ -1,0 +1,2 @@
+add_library(BoardSupport_Bam STATIC BamBoardSupport.cpp)
+target_link_libraries(BoardSupport_Bam PUBLIC IBoardSupport PRIVATE mpc_build_options)

@@ -1,0 +1,2 @@
+add_library(IFlashDriver INTERFACE)
+target_include_directories(IFlashDriver INTERFACE include)

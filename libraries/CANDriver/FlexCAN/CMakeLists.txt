@@ -1,0 +1,3 @@
+add_library(CANDriver_FlexCAN STATIC FlexCANDriver.cpp)
+target_include_directories(CANDriver_FlexCAN PUBLIC include)
+target_link_libraries(CANDriver_FlexCAN PUBLIC ICANDriver PRIVATE mpc_build_options)

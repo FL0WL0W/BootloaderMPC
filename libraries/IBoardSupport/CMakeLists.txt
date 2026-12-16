@@ -1,0 +1,3 @@
+add_library(IBoardSupport INTERFACE)
+target_include_directories(IBoardSupport INTERFACE include)
+target_link_libraries(IBoardSupport INTERFACE BootApi)

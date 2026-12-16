@@ -1,0 +1,2 @@
+add_library(ICANDriver INTERFACE)
+target_include_directories(ICANDriver INTERFACE include)

@@ -1,0 +1,8 @@
+    .section .board_support_payload,"a"
+    .balign 8
+    .incbin "@board_support_payload_path@"
+
+    .section .program_kernel_payload,"a"
+    .balign 8
+    .incbin "@kernel_payload_path@"
+    .balign 8, 0
