@@ -191,9 +191,9 @@ services the active core and board watchdogs throughout boot.
 `ConfigureApplicationWatchdog()` receives the selected application's 16-bit RCHW just
 before handoff so the board can select its watchdog and timeout policy.
 
-E78 uses an 8 MHz reference and initializes the core to 128 MHz. E92 uses
-an 8 MHz reference and GPEC2A uses 16 MHz. Both initialize the core to
-256 MHz with a 128 MHz platform clock. The bootloader reports a clock initialization
+All three boards use an 8 MHz reference. E78 initializes the core to
+128 MHz. E92 and GPEC2A initialize the core to 256 MHz with a 128 MHz
+platform clock. The bootloader reports a clock initialization
 failure if the PLL does not lock and stays in programming mode. The BAM
 fallback reports unknown clock frequencies.
 

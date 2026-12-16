@@ -7,7 +7,7 @@ public:
     void Initialize(Word& referenceClockHz, Word& systemClockHz) override
     {
         core.Initialize();
-        referenceClockHz = 16000000u;
+        referenceClockHz = BoardReferenceHz;
         systemClockHz = InitializeMpc5674fClock(referenceClockHz);
     }
 
