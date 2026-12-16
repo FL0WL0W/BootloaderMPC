@@ -108,7 +108,12 @@ request ID `0x7E0` and response ID `0x7E8`.
 
 ## Programming services
 
-The kernel sends `99` when ready. It supports UDS ReadMemoryByAddress
+The kernel sends `99` when ready. A tester can send ReadDataByIdentifier
+`22 F1 A0` at any time to check for a running kernel. The response
+`62 F1 A0 4D 50 4B 01` contains the `MPK` signature and protocol version 1.
+The request does not change the programming session or flash contents.
+
+The kernel supports UDS ReadMemoryByAddress
 (`23`), RequestDownload (`34`), RequestUpload (`35`), TransferData (`36`),
 TransferExit (`37`), and the existing zero-seed response to `27 01`.
 Transfers support raw data and independent LZ4 blocks. Routine `FF00`

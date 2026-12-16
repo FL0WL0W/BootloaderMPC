@@ -319,6 +319,14 @@ void Diagnostics::Request(const uint8_t* data, unsigned length)
         if (resetRequested) transport.StopReceiving();
         return;
     }
+    case 0x22: {
+        if (length != 3) return Negative(sid, 0x13);
+        if (data[1] != 0xf1 || data[2] != 0xa0) return Negative(sid, 0x31);
+        // Project DID F1A0 identifies a running programming kernel.
+        const uint8_t reply[] = {0x62, 0xf1, 0xa0, 'M', 'P', 'K', 1};
+        transport.Send(reply, sizeof(reply));
+        return;
+    }
     case 0x23:
         if (!ParseRange(data + 1, length - 1, address, size)) return Negative(sid, 0x13);
         if (!size || size >= IsoTp::Capacity) return Negative(sid, 0x31);
