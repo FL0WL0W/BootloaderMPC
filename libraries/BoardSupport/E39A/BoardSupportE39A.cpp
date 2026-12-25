@@ -27,16 +27,25 @@ public:
     {
         core.Initialize();
         referenceClockHz = 16000000;
-        SetConservativeFlashTiming(0xc3f88000);
-        const Word original = Register(Fmpll);
-        const Word settings = (original & ~0x7fbb0c00u) | (4u << 23);
-        Register(Fmpll) = settings | (1u << 19);
-        BusBarrier();
         timeBaseHz = systemClockHz = 0;
-        if (!WaitForPll()) return;
-        Register(Fmpll) = settings | (original & 0x00030000u);
-        BusBarrier();
-        if (!WaitForPll()) return;
+        constexpr Word Lock = 1u << 3;
+        const Word original = Register(Fmpll);
+        const Word multiplier = ((original >> 23) & 31u) + 4u;
+        const Word divider = (((original >> 28) & 7u) + 1u) << ((original >> 19) & 7u);
+        // Preserve a locked 128 MHz clock across the stock loader handoff.
+        if (!(Register(FmpllStatus) & Lock) || multiplier != 8u * divider) {
+            SetConservativeFlashTiming(0xc3f88000);
+            constexpr Word FailureEnables = 0x00024000u;
+            const Word settings = (original & ~(0x7fb80c00u | FailureEnables)) | (4u << 23);
+            Register(Fmpll) = settings | (1u << 19);
+            BusBarrier();
+            for (Word retries = 1000000; !(Register(FmpllStatus) & Lock); --retries) {
+                if (!retries) return;
+                core.Service();
+            }
+            Register(Fmpll) = settings | (original & FailureEnables);
+            BusBarrier();
+        }
         timeBaseHz = systemClockHz = 128000000;
         DspiWatchdog::SetPad(93, 0x0604);
         DspiWatchdog::SetPad(94, 0x0504);
@@ -46,9 +55,12 @@ public:
         Register(Dspi + 0x30) = 0;
         Register(Dspi) = Master | 0xc01;
         // 128 MHz / (2 * 128) = 500 kHz, 16-bit mode 1.
-        Register(Dspi + 0x0c) = (15u << 27) | (1u << 25) | (5u << 12) | (5u << 8) | (7u << 4) | 7u;
+        // PCS-to-clock 64 ticks, after-clock 7 * 8 ticks, inter-transfer 256 ticks.
+        constexpr Word delays = (5u << 12) | (3u << 20) | (2u << 8) | (7u << 4);
+        Register(Dspi + 0x0c) = (15u << 27) | (1u << 25) | delays | 7u;
         Start(0);
         phase = Phase::Probe;
+        lastFeed = Now();
     }
 
     void ServiceWatchdogs() override
