@@ -34,6 +34,16 @@ cross-compiler installation is needed.
 | `E92` | MPC5674F | e200z7 |
 | `GPEC2A` | MPC5674F | e200z7 |
 
+Each board build copies its final binaries into `Release/` at the repository
+root. An all-board build produces 18 files. Building one board updates only
+its three files.
+
+| File | Contents |
+|---|---|
+| `Bootloader-<target>.bin` | Compact bootloader |
+| `Bootloader-<target>-Full.bin` | Full flash image with unused space filled with `0xFF` |
+| `Kernel-<target>.bin` | Standalone programming kernel |
+
 ### Standalone programming kernel
 
 Download `<board>-standalone-kernel.bin` to RAM and start execution at the

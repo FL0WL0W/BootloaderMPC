@@ -88,3 +88,18 @@ add_subdirectory(libraries/BoardSupport/Image)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_subdirectory(apps/ProgramKernel)
 add_subdirectory(apps/Bootloader)
+
+# Refresh the release copies even when the firmware is already up to date.
+set(release_dir "${PROJECT_SOURCE_DIR}/Release")
+set(image_prefix "${PROJECT_BINARY_DIR}/${MPC_BOARD}")
+add_custom_target(release_images ALL
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${release_dir}"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "${image_prefix}-bootloader.bin" "${release_dir}/Bootloader-${MPC_BOARD}.bin"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "${image_prefix}-Bootloader-Full.bin" "${release_dir}/Bootloader-${MPC_BOARD}-Full.bin"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "${image_prefix}-standalone-kernel.bin" "${release_dir}/Kernel-${MPC_BOARD}.bin"
+    COMMENT "Collecting ${MPC_BOARD} images in Release"
+    VERBATIM)
+add_dependencies(release_images bootloader program_kernel_payload)
