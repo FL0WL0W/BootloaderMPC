@@ -95,9 +95,13 @@ bool C90Flash::Open(unsigned c, size_t index)
 {
     auto* const r = Registers(c);
     if ((r[Mcr] & (ProgramMode | EraseMode | HighVoltage | Done)) != Done) return false;
-    saved[c] = {r[Timing], r[LowLock], r[SecondaryLock], r[HighLock]};
+    // BIUCR is shared by both arrays. Offset 0x401c is reserved on MPC5674F.
+    if (!openControllers) {
+        savedTiming = Registers(0)[Timing];
+        Registers(0)[Timing] = savedTiming & ~0xf0u;
+    }
+    saved[c] = {r[LowLock], r[SecondaryLock], r[HighLock]};
     openControllers |= 1u << c;
-    r[Timing] = saved[c].timing & ~0xf0u;
     const uint32_t mask = Selection(index);
     if (mapping[index].area == Area::High) {
         r[HighLock] = 0xb2b22222;
@@ -125,16 +129,18 @@ void C90Flash::Close(unsigned c)
     r[SecondaryLock] = saved[c].secondary & 0x001fffffu;
     r[HighLock] = 0xb2b22222;
     r[HighLock] = saved[c].high & 0x0fffffffu;
-    r[Timing] = r[Timing] & ~1u;
-    Barrier();
-    r[Timing] = saved[c].timing;
-    Barrier();
     openControllers &= ~(1u << c);
 }
 
 void C90Flash::Finish(bool success)
 {
-    for (unsigned c = 0; c < 2; ++c) if (openControllers & (1u << c)) Close(c);
+    if (openControllers) {
+        for (unsigned c = 0; c < 2; ++c) if (openControllers & (1u << c)) Close(c);
+        Registers(0)[Timing] = Registers(0)[Timing] & ~1u;
+        Barrier();
+        Registers(0)[Timing] = savedTiming;
+        Barrier();
+    }
     status = success ? FlashStatus::Success : FlashStatus::Failed;
     activePulse = false;
 }
@@ -211,16 +217,22 @@ FlashStatus C90Flash::Poll()
     }
 
     block = FindBlock(address);
-    const uint32_t pageSize = interleaved ? 16u : 32u;
+    // MPC5674F high flash pairs one 16-byte page per array in each 32-byte line.
+    const bool paired = interleaved && mapping[block].area == Area::High;
+    const uint32_t pageSize = interleaved && !paired ? 16u : 32u;
     const uint32_t pageLeft = pageSize - (address & (pageSize - 1));
     pulseBytes = remaining < pageLeft ? remaining : pageLeft;
-    unsigned programMask = 0;
+    unsigned programMask = 0, controllers = 0;
     for (uint32_t offset = 0; offset < pulseBytes; offset += 8) {
         const uint32_t target = address + offset;
         const uint32_t high = BigEndian(data + offset);
         const uint32_t low = BigEndian(data + offset + 4);
         if (erased[block] && target >= rewritten[block]) {
-            if ((high & low) != 0xffffffffu) programMask |= 1u << (offset / 8);
+            if ((high & low) != 0xffffffffu) {
+                programMask |= 1u << (offset / 8);
+                const unsigned c = paired ? ((target >> 4) & 1u) : mapping[block].controller;
+                controllers |= 1u << c;
+            }
         } else {
             uint32_t existingHigh, existingLow;
             if (!KernelProbeWord(target, &existingHigh) || !KernelProbeWord(target + 4, &existingLow) ||
@@ -231,14 +243,16 @@ FlashStatus C90Flash::Poll()
         }
     }
     if (programMask) {
-        const unsigned c = interleaved && mapping[block].area == Area::High ?
-            ((address >> 4) & 1u) : mapping[block].controller;
-        if (!Open(c, block)) {
-            Finish(false);
-            return status;
+        // Prepare every participating array before issuing any interlock writes.
+        for (unsigned c = 0; c < 2; ++c) {
+            if (!(controllers & (1u << c))) continue;
+            if (!Open(c, block)) {
+                Finish(false);
+                return status;
+            }
+            auto* const r = Registers(c);
+            r[Mcr] = r[Mcr] | ProgramMode;
         }
-        auto* const r = Registers(c);
-        r[Mcr] = r[Mcr] | ProgramMode;
         Barrier();
         for (uint32_t offset = 0; offset < pulseBytes; offset += 8) {
             if (programMask & (1u << (offset / 8))) {
@@ -247,7 +261,11 @@ FlashStatus C90Flash::Poll()
             }
         }
         Barrier();
-        r[Mcr] = r[Mcr] | HighVoltage;
+        for (unsigned c = 0; c < 2; ++c) {
+            if (!(controllers & (1u << c))) continue;
+            auto* const r = Registers(c);
+            r[Mcr] = r[Mcr] | HighVoltage;
+        }
         Barrier();
         activePulse = true;
         return status;

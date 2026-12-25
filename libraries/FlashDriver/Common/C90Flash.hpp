@@ -20,7 +20,7 @@ public:
     bool Read(uint32_t address, uint8_t* destination, uint32_t size) const override;
 
 private:
-    struct Saved { uint32_t timing, low, secondary, high; };
+    struct Saved { uint32_t low, secondary, high; };
     size_t FindBlock(uint32_t address) const;
     bool Open(unsigned c, size_t block);
     void Close(unsigned c);
@@ -34,6 +34,7 @@ private:
     bool initialized = false;
     uint32_t rewritten[28] = {};
     bool erased[28] = {};
+    uint32_t savedTiming = 0;
     Saved saved[2] = {};
     unsigned openControllers = 0;
     FlashStatus status = FlashStatus::Idle;
