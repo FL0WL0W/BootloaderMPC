@@ -4,15 +4,22 @@
 namespace mpc {
 namespace {
 constinit FlexCANDriver can(FlexCANModule::A);
-struct BoardProfile {
+struct DeviceProfile {
     uint32_t sramSize;
     unsigned tlbEntries;
     const FlashBlock* shadowRegions;
     size_t shadowRegionCount;
-    const FlashBlock* readHoles;
-    size_t readHoleCount;
 };
-#include "Profile.hpp"
+
+#if defined(MPC5566)
+constexpr FlashBlock ShadowRegions[] = {{0x00fffc00, 0x400}};
+constexpr DeviceProfile Profile{0x20000, 32, ShadowRegions, 1};
+#elif defined(MPC5674F)
+constexpr FlashBlock ShadowRegions[] = {{0x00efc000, 0x4000}, {0x00ffc000, 0x4000}};
+constexpr DeviceProfile Profile{0x40000, 64, ShadowRegions, 2};
+#else
+#error "Unsupported MPC5xxx MCU"
+#endif
 
 void EnableFlashStores(uint32_t end)
 {
@@ -54,7 +61,7 @@ void MapShadowRegions()
 }
 }
 
-KernelSupport InitializeKernelSupport(uint32_t referenceClockHz, uint32_t address, uint32_t size)
+KernelSupport InitializeKernelSupport(uint32_t referenceClockHz)
 {
     auto* pads = reinterpret_cast<volatile uint16_t*>(0xc3f90040);
     pads[83] = 0x060c;
@@ -65,9 +72,9 @@ KernelSupport InitializeKernelSupport(uint32_t referenceClockHz, uint32_t addres
     EnableFlashStores(map[count - 1].address + map[count - 1].size);
     MapShadowRegions();
     const bool canReady = can.Initialize({referenceClockHz, 500000, {0x7e0, 0x7ff, false}});
-    const bool flashReady = flash.Initialize(address, size);
+    const bool flashReady = flash.Initialize();
     return {can, flash, Profile.sramSize, Profile.shadowRegions, Profile.shadowRegionCount,
-            Profile.readHoles, Profile.readHoleCount, canReady && flashReady};
+            canReady && flashReady};
 }
 
 [[noreturn]] void ResetFromProgrammingKernel()

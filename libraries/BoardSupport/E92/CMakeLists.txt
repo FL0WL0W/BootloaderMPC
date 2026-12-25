@@ -1,3 +1,7 @@
-add_library(BoardSupport_E92 STATIC BoardSupportE92.cpp)
-target_include_directories(BoardSupport_E92 PRIVATE ../Common)
-target_link_libraries(BoardSupport_E92 PUBLIC IBoardSupport PRIVATE mpc_build_options)
+mpc_board(BoardSupportE92.cpp DEVICE MPC5674F CPU e200z7 INCLUDES ../MPC5xxx)
+
+mpc_board_image(BoardSupport LINKER ../MPC5xxx/BoardSupport.ld)
+mpc_board_image(ProgramKernel STARTUP ../MPC5xxx/ProgramKernel.S LINKER ../MPC5xxx/ProgramKernel.ld)
+mpc_board_image(Bootloader STARTUP ../MPC5xxx/Bootloader.S LINKER ../MPC5xxx/Bootloader.ld
+    ORIGIN 0x00004000 FLASH_END 0x00400000 WARM_RESET_MASK 0x7A020000
+    LINK_OPTIONS "-L${PROJECT_SOURCE_DIR}/linker")

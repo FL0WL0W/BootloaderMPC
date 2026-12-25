@@ -1,3 +1,7 @@
-add_library(BoardSupport_E78 STATIC BoardSupportE78.cpp)
-target_include_directories(BoardSupport_E78 PRIVATE ../Common)
-target_link_libraries(BoardSupport_E78 PUBLIC IBoardSupport PRIVATE mpc_build_options)
+mpc_board(BoardSupportE78.cpp DEVICE MPC5566 CPU e200z6 INCLUDES ../MPC5xxx)
+
+mpc_board_image(BoardSupport LINKER ../MPC5xxx/BoardSupport.ld)
+mpc_board_image(ProgramKernel STARTUP ../MPC5xxx/ProgramKernel.S LINKER ../MPC5xxx/ProgramKernel.ld)
+mpc_board_image(Bootloader STARTUP ../MPC5xxx/Bootloader.S LINKER ../MPC5xxx/Bootloader.ld
+    ORIGIN 0x00004000 FLASH_END 0x00300000 WARM_RESET_MASK 0x7C020000
+    LINK_OPTIONS "-L${PROJECT_SOURCE_DIR}/linker")

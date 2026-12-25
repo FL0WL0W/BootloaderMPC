@@ -9,7 +9,7 @@ enum class FlashStatus { Idle, Busy, Success, Failed };
 
 class IFlashDriver {
 public:
-    virtual bool Initialize(uint32_t protectedAddress, uint32_t protectedSize) = 0;
+    virtual bool Initialize() = 0;
     virtual const FlashBlock* GetBlockLayout(size_t& count) const = 0;
     virtual bool CanWrite(uint32_t address, uint32_t size) const = 0;
     virtual bool StartErase(size_t blockIndex) = 0;

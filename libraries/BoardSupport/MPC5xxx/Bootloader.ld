@@ -1,7 +1,6 @@
 ENTRY(_start)
 PROVIDE(__flash_origin = 0);
-INCLUDE board-support-layout.ld
-INCLUDE program-kernel-layout.ld
+INCLUDE Memory.ld
 __board_support = __board_support_base;
 MEMORY
 {

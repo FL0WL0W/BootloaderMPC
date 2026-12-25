@@ -2,13 +2,13 @@
 
 namespace mpc {
 namespace {
-class BoardSupportGPEC2A final : public IBoardSupport {
+class BoardSupportGPEC2A final : public MPC5xxxBoardSupport {
 public:
     void Initialize(Word& referenceClockHz, Word& systemClockHz) override
     {
         core.Initialize();
         referenceClockHz = BoardReferenceHz;
-        systemClockHz = InitializeMpc5674fClock(referenceClockHz);
+        timeBaseHz = systemClockHz = InitializeMpc5674fClock(referenceClockHz);
     }
 
     void ServiceWatchdogs() override
@@ -28,8 +28,5 @@ private:
 constinit BoardSupportGPEC2A board;
 }
 
-IBoardSupport& BoardSupport()
-{
-    return board;
-}
+constinit const BoardSupportHeader __board_support{.instance = &board};
 }

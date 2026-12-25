@@ -11,7 +11,7 @@ public:
     constexpr C90Flash(const FlashBlock* blocks, const BlockController* mapping,
                        size_t count, bool interleaved)
         : blocks(blocks), mapping(mapping), count(count), interleaved(interleaved) {}
-    bool Initialize(uint32_t protectedAddress, uint32_t protectedSize) override;
+    bool Initialize() override;
     const FlashBlock* GetBlockLayout(size_t& length) const override;
     bool CanWrite(uint32_t address, uint32_t size) const override;
     bool StartErase(size_t block) override;
@@ -31,8 +31,7 @@ private:
     const BlockController* mapping;
     size_t count;
     bool interleaved;
-    uint32_t protectedStart = 0;
-    uint32_t protectedEnd = 0;
+    bool initialized = false;
     uint32_t rewritten[28] = {};
     bool erased[28] = {};
     Saved saved[2] = {};

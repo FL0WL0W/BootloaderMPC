@@ -1,6 +1,6 @@
     .section .boot,"ax"
 BootHeader:
-    .long 0x005a0000  # Book E boot ID with SWT and WTE clear
+    .long 0x005a0000  # MPC5xxx boot ID with SWT and WTE clear
     .long _start
 
     .globl _start

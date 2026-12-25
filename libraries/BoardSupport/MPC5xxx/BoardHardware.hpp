@@ -39,12 +39,21 @@ inline void SetConservativeFlashTiming(Word flashBase)
     }
 }
 
-inline Word ReadTimeBase()
-{
-    Word counter;
-    asm volatile("mftb %0" : "=r"(counter));
-    return counter;
-}
+// MPC5xxx startup selects the system clock as the time-base source.
+class MPC5xxxBoardSupport : public IBoardSupport {
+public:
+    Word Now() const override
+    {
+        Word counter;
+        asm volatile("mftb %0" : "=r"(counter));
+        return counter;
+    }
+
+    Word TimerHz() const override { return timeBaseHz; }
+
+protected:
+    Word timeBaseHz = 0;
+};
 
 class E200Watchdog {
 public:

@@ -1,0 +1,3 @@
+add_library(CANDriver_TouCAN STATIC TouCANDriver.cpp)
+target_include_directories(CANDriver_TouCAN PUBLIC .)
+target_link_libraries(CANDriver_TouCAN PUBLIC ICANDriver PRIVATE mpc_build_options)

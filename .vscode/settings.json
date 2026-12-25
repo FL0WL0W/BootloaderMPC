@@ -1,0 +1,7 @@
+{
+  "cmake.generator": "Unix Makefiles",
+  "cmake.configureSettings": {
+    "MPC_BOARD": "ALL"
+  },
+  "cmake.buildDirectory": "${workspaceFolder}/build"
+}

@@ -14,7 +14,7 @@ namespace Kernel
 		uint8_t _buffer[64];
 		size_t _bufferLength;
 
-		void Transform(const uint8_t block[64]);
+		void Transform(const volatile uint8_t* block);
 
 	public:
 		SHA256();

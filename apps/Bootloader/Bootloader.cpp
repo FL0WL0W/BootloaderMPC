@@ -1,12 +1,17 @@
 #include "BootContract.hpp"
 #include "FailurePolicy.hpp"
-#include "BoardSupportApi.hpp"
+#include "IBoardSupport.hpp"
 
 namespace {
 using namespace mpc;
 constexpr Word FlashCandidates[] = {0, 0x4000, 0x10000, 0x1c000, 0x20000, 0x30000};
+#ifdef MPC56x
+constexpr Word ResetStatusRegister = 0x002fc288;
+constexpr Word PowerOnReset = 0x20;
+#else
 constexpr Word ResetStatusRegister = 0xc3f9000c;
 constexpr Word PowerOnReset = 0x80000000;
+#endif
 constexpr Word FailureLimit = MPC_FAILURE_LIMIT;
 constexpr Word ProgressThreshold = MPC_PROGRESS_THRESHOLD;
 static_assert(MPC_FAILURE_LIMIT > 0);
@@ -17,7 +22,7 @@ extern "C" void ClearContract();
 extern "C" [[noreturn]] void LaunchProgrammingKernel(Word bootloaderAddress, Word bootloaderSize,
                                                      Word header, Word end);
 
-bool ValidateProgrammingKernel(const BoardSupportApi& board, Word header, Word end)
+bool ValidateProgrammingKernel(IBoardSupport& board, Word header, Word end)
 {
     const Word start = header + 8;
     Word length, expected;
@@ -33,7 +38,7 @@ bool ValidateProgrammingKernel(const BoardSupportApi& board, Word header, Word e
         for (unsigned bit = 0; bit < 32; ++bit) {
             crc = (crc >> 1) ^ ((0u - (crc & 1u)) & 0xedb88320u);
         }
-        if ((address & 0x1ffu) == 0) board.serviceWatchdogs();
+        if ((address & 0x1ffu) == 0) board.ServiceWatchdogs();
     }
     return ~crc == expected;
 }
@@ -121,11 +126,11 @@ struct Application {
     unsigned short rchw;
 };
 
-Application FindApplication(const BoardSupportApi& board, ProgrammingReason& reason,
+Application FindApplication(IBoardSupport& board, ProgrammingReason& reason,
                             Word bootloaderRchw, Word imageSize)
 {
     for (const Word candidate : FlashCandidates) {
-        board.serviceWatchdogs();
+        board.ServiceWatchdogs();
         if (candidate >= bootloaderRchw && candidate - bootloaderRchw < imageSize) {
             continue;
         }
@@ -192,13 +197,23 @@ extern "C" mpc::Word BootMain(mpc::Word bootloaderRchw, mpc::Word imageSize,
                              mpc::RequestProgrammingModeFunction* requestProgrammingMode)
 {
     using namespace mpc;
+#ifdef MPC56x
+    const Word resetStatus = *reinterpret_cast<volatile unsigned short*>(ResetStatusRegister);
+    *reinterpret_cast<volatile Word*>(0x002fc388) = 0x55ccaa33;
+    *reinterpret_cast<volatile unsigned short*>(ResetStatusRegister) = static_cast<unsigned short>(resetStatus);
+#else
     const Word resetStatus = *reinterpret_cast<volatile Word*>(ResetStatusRegister);
+#endif
     auto& contract = Contract();
-    const auto& board = __board_support;
+    auto* instance = GetBoardSupport();
+    if (!instance) {
+        for (;;) asm volatile("" ::: "memory");
+    }
+    auto& board = *instance;
     Word referenceClockHz;
     Word systemClockHz;
-    board.initialize(referenceClockHz, systemClockHz);
-    board.serviceWatchdogs();
+    board.Initialize(referenceClockHz, systemClockHz);
+    board.ServiceWatchdogs();
 
     BootContract snapshot;
     const bool retained = ReadRetained(resetStatus, snapshot);
@@ -213,7 +228,7 @@ extern "C" mpc::Word BootMain(mpc::Word bootloaderRchw, mpc::Word imageSize,
     auto reason = ProgrammingReason::None;
     if (referenceClockHz != 0 && systemClockHz == 0) {
         reason = ProgrammingReason::ClockInitializationFailed;
-    } else if (board.bootRecovery()) {
+    } else if (board.BootRecovery()) {
         reason = ProgrammingReason::BoardRecovery;
     } else if (retained && snapshot.request == ProgrammingRequest) {
         reason = ProgrammingReason::ApplicationRequest;
@@ -255,21 +270,21 @@ extern "C" mpc::Word BootMain(mpc::Word bootloaderRchw, mpc::Word imageSize,
         const Word next = contract.attempt + 1;
         contract.attempt = next == 0 ? 1 : next;
         Sync();
-        board.configureApplicationWatchdog(application.rchw);
-        board.serviceWatchdogs();
+        board.ConfigureApplicationWatchdog(application.rchw);
+        board.ServiceWatchdogs();
         contract.applicationRunning = 1;
         Sync();
         return application.entry;
     }
     if (systemClockHz != 0 && referenceClockHz != 0) {
         if (ValidateProgrammingKernel(board, kernelHeader, kernelEnd)) {
-            board.serviceWatchdogs();
+            board.ServiceWatchdogs();
             LaunchProgrammingKernel(bootloaderRchw, imageSize, kernelHeader, kernelEnd);
         }
         contract.programmingReason = ProgrammingReason::ProgrammingKernelInvalid;
         Sync();
     }
     for (;;) {
-        board.serviceWatchdogs();
+        board.ServiceWatchdogs();
     }
 }

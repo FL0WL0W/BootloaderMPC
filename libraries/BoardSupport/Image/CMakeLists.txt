@@ -1,13 +1,9 @@
-set(board_support_linker "${CMAKE_CURRENT_SOURCE_DIR}/board-support.ld")
-set(board_support_layout "${PROJECT_SOURCE_DIR}/linker/board-support-layout.ld")
-add_executable(board_support_image BoardSupportImage.cpp)
-target_link_libraries(board_support_image PRIVATE "${board_support_target}" mpc_build_options)
-target_link_options(board_support_image PRIVATE
-    "-Wl,-T,${board_support_linker}" "-L${PROJECT_SOURCE_DIR}/linker")
+add_executable(board_support_image)
+target_link_libraries(board_support_image PRIVATE BoardSupportOptions
+    "BoardSupport_${MPC_BOARD}" mpc_build_options)
 set_target_properties(board_support_image PROPERTIES
     OUTPUT_NAME "${MPC_BOARD}-board-support" SUFFIX ".elf"
-    RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}"
-    LINK_DEPENDS "${board_support_linker};${board_support_layout}")
+    RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
 
 set(payload "${PROJECT_BINARY_DIR}/${MPC_BOARD}-board-support.bin")
 add_custom_command(OUTPUT "${payload}"

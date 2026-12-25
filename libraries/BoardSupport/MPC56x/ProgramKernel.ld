@@ -1,13 +1,11 @@
 ENTRY(_start)
-INCLUDE board-support-layout.ld
-INCLUDE program-kernel-layout.ld
+INCLUDE Memory.ld
 __board_support = __board_support_base;
-__boot_contract = 0x40000000;
+__boot_contract = __board_support_base - 128;
 
-/* Upper half of the 128 KiB SRAM region available on both MCUs. */
 MEMORY
 {
-    SRAM (rwx) : ORIGIN = __kernel_sram_base, LENGTH = 64K
+    SRAM (rwx) : ORIGIN = __kernel_sram_base, LENGTH = 128K
 }
 
 SECTIONS
@@ -22,6 +20,6 @@ SECTIONS
     } > SRAM
     /DISCARD/ : { *(.comment .note.GNU-stack) }
 }
-ASSERT(ORIGIN(SRAM) >= __board_support_limit, "Kernel overlaps board support")
+ASSERT(__kernel_stack_end <= __kernel_scratch_start, "Kernel overlaps board support")
 
 ASSERT(_start == ORIGIN(SRAM), "Kernel must start at its load address")

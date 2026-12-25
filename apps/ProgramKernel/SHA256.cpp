@@ -48,16 +48,33 @@ namespace Kernel
 		_bufferLength = 0U;
 	}
 
-	void SHA256::Transform(const uint8_t block[64])
+	void SHA256::Transform(const volatile uint8_t* block)
 	{
 		uint32_t words[64];
-		for (size_t i = 0U; i < 16U; ++i)
+		if ((reinterpret_cast<uintptr_t>(block) & 3U) == 0U)
 		{
-			const size_t offset = i * 4U;
-			words[i] = (static_cast<uint32_t>(block[offset]) << 24U) |
-				(static_cast<uint32_t>(block[offset + 1U]) << 16U) |
-				(static_cast<uint32_t>(block[offset + 2U]) << 8U) |
-				block[offset + 3U];
+			using Word = uint32_t __attribute__((may_alias));
+			const auto* input = reinterpret_cast<const volatile Word*>(block);
+			for (size_t i = 0; i < 16; ++i)
+			{
+				const auto value = input[i];
+#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+				words[i] = __builtin_bswap32(value);
+#else
+				words[i] = value;
+#endif
+			}
+		}
+		else
+		{
+			for (size_t i = 0; i < 16; ++i)
+			{
+				const size_t offset = i * 4U;
+				words[i] = (static_cast<uint32_t>(block[offset]) << 24U) |
+					(static_cast<uint32_t>(block[offset + 1U]) << 16U) |
+					(static_cast<uint32_t>(block[offset + 2U]) << 8U) |
+					block[offset + 3U];
+			}
 		}
 		for (size_t i = 16U; i < 64U; ++i)
 		{
@@ -108,6 +125,12 @@ namespace Kernel
 	void SHA256::Update(const volatile uint8_t* data, size_t length)
 	{
 		_byteCount += length;
+		while (_bufferLength == 0 && length >= sizeof(_buffer))
+		{
+			Transform(data);
+			data += sizeof(_buffer);
+			length -= sizeof(_buffer);
+		}
 		while (length-- != 0U)
 		{
 			_buffer[_bufferLength++] = *data++;

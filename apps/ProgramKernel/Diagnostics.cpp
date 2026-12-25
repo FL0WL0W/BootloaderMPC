@@ -5,7 +5,13 @@ extern "C" bool KernelReadWord(uint32_t address, uint32_t* value);
 
 namespace mpc {
 namespace {
+#ifdef MPC56x
+constexpr uint32_t Sram = 0x00240000;
+constexpr uint32_t FlashAlignment = 4;
+#else
 constexpr uint32_t Sram = 0x40000000;
+constexpr uint32_t FlashAlignment = 8;
+#endif
 extern "C" unsigned char __kernel_scratch_start[], __kernel_scratch_end[];
 const auto ScratchStart = reinterpret_cast<uintptr_t>(__kernel_scratch_start);
 const auto ScratchEnd = reinterpret_cast<uintptr_t>(__kernel_scratch_end);
@@ -45,7 +51,7 @@ void Diagnostics::Negative(uint8_t sid, uint8_t reason)
 bool Diagnostics::Writable(uint32_t address, uint32_t size) const
 {
     return InRange(address, size, ScratchStart, ScratchEnd - ScratchStart) ||
-        (((address | size) & 7) == 0 && board.flash.CanWrite(address, size));
+        (((address | size) & (FlashAlignment - 1)) == 0 && board.flash.CanWrite(address, size));
 }
 
 bool Diagnostics::Read(uint32_t address, uint8_t* data, unsigned size)
@@ -71,13 +77,6 @@ bool Diagnostics::Read(uint32_t address, uint8_t* data, unsigned size)
             }
             data[i] = static_cast<uint8_t>(word >> (24 - (current & 3) * 8));
         }
-    }
-    for (size_t i = 0; i < board.readHoleCount; ++i) {
-        const auto& hole = board.readHoles[i];
-        const uint32_t start = address > hole.address ? address : hole.address;
-        const uint32_t end = address + size < hole.address + hole.size ?
-            address + size : hole.address + hole.size;
-        for (uint32_t j = start; j < end; ++j) data[j - address] = 0xff;
     }
     return true;
 }
@@ -240,6 +239,8 @@ void Diagnostics::Operations()
 bool Diagnostics::HashSlice(unsigned index)
 {
     if (hashValid[index]) return true;
+    // The flash array only returns data outside program/erase command mode.
+    if (count) return false;
     if (!hashOffset || hashBlock != index) {
         hash.Reset();
         hashBlock = index;
@@ -248,8 +249,23 @@ bool Diagnostics::HashSlice(unsigned index)
     const auto& block = blocks[index];
     const unsigned left = block.size - hashOffset;
     const unsigned slice = left < 1024 ? left : 1024;
-    if (!Read(block.address + hashOffset, scratch, slice)) return false;
+    const auto address = block.address + hashOffset;
+#ifdef MPC56x
+    // Keep explicit word loads for the first SHA block at address zero.
+    unsigned prefix = 0;
+    if (address == 0) {
+        prefix = slice < 64 ? slice : 64;
+        if (!board.flash.Read(0, scratch, prefix)) return false;
+        hash.Update(scratch, prefix);
+    }
+    if (slice > prefix) {
+        hash.Update(reinterpret_cast<const volatile uint8_t*>(address + prefix), slice - prefix);
+    }
+#else
+    // MPC5xxx flash reads use the ECC-guarded word probe in the flash driver.
+    if (!Read(address, scratch, slice)) return false;
     hash.Update(scratch, slice);
+#endif
     hashOffset += slice;
     if (hashOffset != block.size) return false;
     hash.Final(hashes[index]);
@@ -259,7 +275,7 @@ bool Diagnostics::HashSlice(unsigned index)
     return true;
 }
 
-void Diagnostics::Inventory(uint32_t now, uint32_t clockHz)
+void Diagnostics::Inventory(uint32_t now, uint32_t timerHz)
 {
     if (!inventoryActive) {
         if (!count && transport.Ready()) {
@@ -273,7 +289,7 @@ void Diagnostics::Inventory(uint32_t now, uint32_t clockHz)
         return;
     }
     if (count || !HashSlice(inventoryBlock)) {
-        if (transport.Ready() && now - lastPending >= clockHz / 16) {
+        if (transport.Ready() && now - lastPending >= timerHz / 16) {
             Negative(0x31, 0x78);
             lastPending = now;
         }
@@ -374,7 +390,7 @@ void Diagnostics::Request(const uint8_t* data, unsigned length)
     }
 }
 
-void Diagnostics::Service(uint32_t now, uint32_t systemClockHz)
+void Diagnostics::Service(uint32_t now, uint32_t timerHz)
 {
     if (resetRequested) return;
     if (transport.RequestSize() && transport.Ready()) {
@@ -383,6 +399,6 @@ void Diagnostics::Service(uint32_t now, uint32_t systemClockHz)
     }
     if (resetRequested) return;
     Operations();
-    Inventory(now, systemClockHz);
+    Inventory(now, timerHz);
 }
 }

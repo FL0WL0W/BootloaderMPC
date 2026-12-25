@@ -3,13 +3,13 @@
 
 namespace mpc {
 namespace {
-class BoardSupportE92 final : public IBoardSupport {
+class BoardSupportE92 final : public MPC5xxxBoardSupport {
 public:
     void Initialize(Word& referenceClockHz, Word& systemClockHz) override
     {
         core.Initialize();
         referenceClockHz = BoardReferenceHz;
-        systemClockHz = InitializeMpc5674fClock(referenceClockHz);
+        timeBaseHz = systemClockHz = InitializeMpc5674fClock(referenceClockHz);
         if (systemClockHz != 0) {
             dspi.SetPad(106, 0x0a04); // PCS0_D
             dspi.SetPad(470, 0x0a04); // SCK_D
@@ -17,7 +17,7 @@ public:
             dspi.SetPad(472, 0x0914); // SIN_D
             dspi.Initialize();
             externalReady = true;
-            lastFeed = ReadTimeBase() - FeedPeriodTicks;
+            lastFeed = Now() - FeedPeriodTicks;
         }
     }
 
@@ -32,7 +32,7 @@ public:
             sendSecondCommand = false;
             return;
         }
-        const Word now = ReadTimeBase();
+        const Word now = Now();
         if (now - lastFeed >= FeedPeriodTicks) {
             lastFeed = now;
             dspi.Start(0x62a0);
@@ -62,8 +62,5 @@ private:
 constinit BoardSupportE92 board;
 }
 
-IBoardSupport& BoardSupport()
-{
-    return board;
-}
+constinit const BoardSupportHeader __board_support{.instance = &board};
 }

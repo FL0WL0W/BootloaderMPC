@@ -24,13 +24,10 @@ uint32_t BigEndian(const uint8_t* bytes)
 }
 }
 
-bool C90Flash::Initialize(uint32_t start, uint32_t size)
+bool C90Flash::Initialize()
 {
-    if (size == 0 || start + size < start || FindBlock(start) == count ||
-        FindBlock(start + size - 1) == count) return false;
-    protectedStart = start;
-    protectedEnd = start + size;
-    return true;
+    initialized = count != 0;
+    return initialized;
 }
 
 const FlashBlock* C90Flash::GetBlockLayout(size_t& length) const
@@ -51,12 +48,8 @@ size_t C90Flash::FindBlock(uint32_t target) const
 bool C90Flash::CanWrite(uint32_t target, uint32_t size) const
 {
     const uint32_t end = target + size;
-    if (!protectedEnd || !size || end < target) return false;
-    const size_t first = FindBlock(target), last = FindBlock(end - 1);
-    if (first == count || last == count) return false;
-    const auto blockStart = blocks[first].address;
-    const auto blockEnd = blocks[last].address + blocks[last].size;
-    return blockEnd <= protectedStart || blockStart >= protectedEnd;
+    if (!initialized || !size || end < target) return false;
+    return FindBlock(target) != count && FindBlock(end - 1) != count;
 }
 
 uint32_t C90Flash::Selection(size_t index) const

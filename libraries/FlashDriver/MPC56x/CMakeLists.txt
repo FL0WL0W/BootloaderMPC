@@ -1,0 +1,2 @@
+add_library(FlashDriver_MPC56x STATIC FlashDriver.cpp)
+target_link_libraries(FlashDriver_MPC56x PUBLIC IFlashDriver PRIVATE IBoardSupport mpc_build_options)

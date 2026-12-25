@@ -24,13 +24,13 @@ Word InitializeClock()
     return WaitForPll() ? 128000000u : 0u;
 }
 
-class BoardSupportE78 final : public IBoardSupport {
+class BoardSupportE78 final : public MPC5xxxBoardSupport {
 public:
     void Initialize(Word& referenceClockHz, Word& systemClockHz) override
     {
         core.Initialize();
         referenceClockHz = BoardReferenceHz;
-        systemClockHz = InitializeClock();
+        timeBaseHz = systemClockHz = InitializeClock();
         if (systemClockHz != 0) {
             dspi.SetPad(98, 0x0a04);  // SCKD
             dspi.SetPad(99, 0x0914);  // SIND
@@ -38,7 +38,7 @@ public:
             dspi.SetPad(106, 0x0a04); // PCSD0
             dspi.Initialize();
             externalReady = true;
-            lastFeed = ReadTimeBase() - FeedPeriodTicks;
+            lastFeed = Now() - FeedPeriodTicks;
         }
     }
 
@@ -48,7 +48,7 @@ public:
         if (!externalReady || !dspi.Poll()) {
             return;
         }
-        const Word now = ReadTimeBase();
+        const Word now = Now();
         if (now - lastFeed >= FeedPeriodTicks) {
             lastFeed = now;
             command ^= 0x3e00; // Invert the five watchdog bits from the E78 seed.
@@ -74,8 +74,5 @@ private:
 constinit BoardSupportE78 board;
 }
 
-IBoardSupport& BoardSupport()
-{
-    return board;
-}
+constinit const BoardSupportHeader __board_support{.instance = &board};
 }

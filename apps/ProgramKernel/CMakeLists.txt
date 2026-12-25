@@ -1,12 +1,14 @@
-add_executable(ProgramKernel Startup.S Main.cpp Diagnostics.cpp IsoTp.cpp SHA256.cpp LZ4.cpp Runtime.cpp)
-target_link_libraries(ProgramKernel PRIVATE BootApi IBoardSupport "KernelSupport_${MPC_BOARD}" mpc_build_options)
+# Favor throughput for the SHA rounds while keeping the rest of the image small.
+set_source_files_properties(SHA256.cpp PROPERTIES COMPILE_OPTIONS "-O3")
 
-set(kernel_linker "${CMAKE_CURRENT_SOURCE_DIR}/kernel.ld")
-target_link_options(ProgramKernel PRIVATE "-Wl,-T,${kernel_linker}" "-L${PROJECT_SOURCE_DIR}/linker")
+add_executable(ProgramKernel "${ProgramKernel_startup}"
+    Main.cpp Diagnostics.cpp IsoTp.cpp SHA256.cpp LZ4.cpp Runtime.cpp "${kernel_support_source}")
+target_link_libraries(ProgramKernel PRIVATE ProgramKernelOptions BootApi IBoardSupport
+    "CANDriver_${can_driver}" "FlashDriver_${MPC_DEVICE}" mpc_build_options)
+
 set_target_properties(ProgramKernel PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}"
-    OUTPUT_NAME "${MPC_BOARD}-program-kernel" SUFFIX ".elf"
-    LINK_DEPENDS "${kernel_linker};${PROJECT_SOURCE_DIR}/linker/board-support-layout.ld;${PROJECT_SOURCE_DIR}/linker/program-kernel-layout.ld")
+    OUTPUT_NAME "${MPC_BOARD}-program-kernel" SUFFIX ".elf")
 
 set(kernel_binary "${PROJECT_BINARY_DIR}/${MPC_BOARD}-program-kernel.bin")
 set(kernel_payload "${PROJECT_BINARY_DIR}/${MPC_BOARD}-program-kernel.payload.bin")
