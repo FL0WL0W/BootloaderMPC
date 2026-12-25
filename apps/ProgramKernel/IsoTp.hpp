@@ -10,7 +10,8 @@ public:
     bool Send(const uint8_t* data, unsigned length);
     void StopReceiving() { receiveEnabled = false; flowPending = false; }
     bool Ready() const { return !txSize && !can.TransmitPending(); }
-    bool Receiving() const { return rxOffset != 0 && !complete; }
+    // A frame already handed to the CAN controller needs no ISO-TP work.
+    bool HasPendingMessage() const { return rxSize || txSize; }
     const uint8_t* Request() const { return rx; }
     unsigned RequestSize() const { return complete ? rxSize : 0; }
     void Consume() { rxSize = rxOffset = 0; complete = false; }

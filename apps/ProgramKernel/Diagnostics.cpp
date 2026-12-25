@@ -41,7 +41,6 @@ void Write32(uint8_t* data, uint32_t value)
 Diagnostics::Diagnostics(IsoTp& transport, const KernelSupport& support)
     : transport(transport), board(support), blockCount(0), blocks(board.flash.GetBlockLayout(blockCount))
 {
-    // The ready announcement drains before the first idle hash slice.
     for (unsigned i = 0; i < blockCount; ++i) hashQueued[i] = true;
 }
 
@@ -283,8 +282,8 @@ bool Diagnostics::HashSlice(unsigned index)
 void Diagnostics::Inventory(uint32_t now, uint32_t timerHz)
 {
     if (!inventoryActive) {
-        // With unlimited ISO-TP blocks, consecutive frames can arrive back to back.
-        if (count || transport.Receiving() || !transport.Ready()) return;
+        // Leave time for consecutive frames, but don't wait for a peer to ACK 0x99.
+        if (count || transport.HasPendingMessage()) return;
         // Descending writes can queue a lower block while this one is unfinished.
         if (hashOffset && hashQueued[hashBlock]) {
             HashSlice(hashBlock);

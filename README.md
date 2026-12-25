@@ -178,9 +178,10 @@ The request does not change the programming session or flash contents.
 The kernel supports UDS ReadMemoryByAddress
 (`23`), RequestDownload (`34`), RequestUpload (`35`), TransferData (`36`),
 TransferExit (`37`), and the existing zero-seed response to `27 01`.
-Transfers support raw data and independent LZ4 blocks. Once the kernel sends
-`0x99`, idle time goes toward hashing flash in 256-byte slices. Background
-hashing pauses during multi-frame reception and queued flash operations.
+Transfers support raw data and independent LZ4 blocks. The kernel starts
+hashing flash in 256-byte slices as soon as it hands `0x99` to the CAN
+controller, even if no other node has acknowledged it yet. Background hashing
+pauses while ISO-TP messages or flash operations are pending.
 When another block finishes rewriting, the kernel resumes the current hash
 before starting the next queued block. Routine `FF00`
 streams the block layout and SHA-256 hashes. Routine `FF01` queues block
