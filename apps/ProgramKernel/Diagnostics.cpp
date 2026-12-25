@@ -40,7 +40,10 @@ void Write32(uint8_t* data, uint32_t value)
 
 Diagnostics::Diagnostics(IsoTp& transport, const KernelSupport& support)
     : transport(transport), board(support), blockCount(0), blocks(board.flash.GetBlockLayout(blockCount))
-{}
+{
+    // The ready announcement drains before the first idle hash slice.
+    for (unsigned i = 0; i < blockCount; ++i) hashQueued[i] = true;
+}
 
 void Diagnostics::Negative(uint8_t sid, uint8_t reason)
 {
@@ -141,8 +144,9 @@ void Diagnostics::TransferData(const uint8_t* request, unsigned length)
             auto* destination = reinterpret_cast<volatile uint8_t*>(address);
             for (unsigned i = 0; i < size; ++i) destination[i] = source[i];
         } else {
-            const unsigned slot = writeInUse[0] ? 1 : 0;
-            if (writeInUse[slot] || count == 30) return Negative(0x36, 0x21);
+            if (pendingWrites == WriteSlots || count == 30) return Negative(0x36, 0x21);
+            unsigned slot = 0;
+            while (writeInUse[slot]) ++slot;
             for (unsigned i = 0; i < size; ++i) writes[slot][i] = source[i];
             writeInUse[slot] = true;
             queue[(head + count++) % 30] = {address, uint16_t(size), uint8_t(slot), false};
@@ -168,7 +172,7 @@ void Diagnostics::Routine(const uint8_t* data, unsigned length)
     if (data[1] != 1 || data[2] != 0xff) return Negative(0x31, 0x31);
     if (data[3] == 0 && length == 4 && !inventoryActive) {
         inventoryActive = true;
-        inventoryBlock = hashOffset = 0;
+        inventoryBlock = 0;
         lastPending = 0;
         return;
     }
@@ -204,6 +208,7 @@ void Diagnostics::Operations()
     const auto result = operationStarted ? board.flash.Poll() : FlashStatus::Failed;
     if (result == FlashStatus::Busy || (op.erase && !transport.Ready())) return;
     if (op.erase) {
+        if (hashBlock == op.index) hashOffset = 0;
         hashValid[op.index] = false;
         hashQueued[op.index] = false;
         rewriteTracking[op.index] = result == FlashStatus::Success;
@@ -216,6 +221,7 @@ void Diagnostics::Operations()
             const uint32_t start = op.address > block.address ? op.address : block.address;
             const uint32_t writeEnd = op.address + op.length < end ? op.address + op.length : end;
             if (start >= writeEnd) continue;
+            if (hashBlock == i) hashOffset = 0;
             hashValid[i] = false;
             if (rewriteTracking[i] && result == FlashStatus::Success && start == rewriteThrough[i]) {
                 rewriteThrough[i] = writeEnd;
@@ -230,7 +236,6 @@ void Diagnostics::Operations()
         --pendingWrites;
         if (result != FlashStatus::Success) transfer.failed = true;
     }
-    hashOffset = 0;
     operationStarted = false;
     head = (head + 1) % 30;
     --count;
@@ -248,7 +253,7 @@ bool Diagnostics::HashSlice(unsigned index)
     }
     const auto& block = blocks[index];
     const unsigned left = block.size - hashOffset;
-    const unsigned slice = left < 1024 ? left : 1024;
+    const unsigned slice = left < 256 ? left : 256;
     const auto address = block.address + hashOffset;
 #ifdef MPC56x
     // Keep explicit word loads for the first SHA block at address zero.
@@ -278,12 +283,17 @@ bool Diagnostics::HashSlice(unsigned index)
 void Diagnostics::Inventory(uint32_t now, uint32_t timerHz)
 {
     if (!inventoryActive) {
-        if (!count && transport.Ready()) {
-            for (unsigned i = 0; i < blockCount; ++i) {
-                if (hashQueued[i]) {
-                    HashSlice(i);
-                    break;
-                }
+        // With unlimited ISO-TP blocks, consecutive frames can arrive back to back.
+        if (count || transport.Receiving() || !transport.Ready()) return;
+        // Descending writes can queue a lower block while this one is unfinished.
+        if (hashOffset && hashQueued[hashBlock]) {
+            HashSlice(hashBlock);
+            return;
+        }
+        for (unsigned i = 0; i < blockCount; ++i) {
+            if (hashQueued[i]) {
+                HashSlice(i);
+                break;
             }
         }
         return;
@@ -321,7 +331,7 @@ void Diagnostics::Request(const uint8_t* data, unsigned length)
         if (count) return Negative(sid, 0x21);
         transfer = {};
         inventoryActive = false;
-        inventoryBlock = hashOffset = 0;
+        inventoryBlock = 0;
         const uint8_t reply[] = {0x50};
         transport.Send(reply, sizeof(reply));
         return;

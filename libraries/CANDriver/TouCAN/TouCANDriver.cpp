@@ -97,8 +97,13 @@ public:
     CANReceiveResult TryReceive(CANFrame& frame) override
     {
         if (!initialized) return CANReceiveResult::NoFrame;
-        if (rxIndex == rxCount) DrainMailboxes();
-        if (rxIndex == rxCount) return CANReceiveResult::NoFrame;
+        if (rxIndex == rxCount) {
+            // Snapshot once so a refilled low mailbox cannot jump ahead of this batch.
+            const auto flags = Can().interruptFlags;
+            if (!(flags & 0xffu)) return CANReceiveResult::NoFrame;
+            DrainMailboxes(flags);
+            if (!rxCount) return CANReceiveResult::NoFrame;
+        }
         const auto& item = received[rxIndex++];
         if (item.overrun) return CANReceiveResult::Overrun;
         frame = item.frame;
@@ -114,11 +119,10 @@ private:
     Received received[8]{};
     unsigned rxIndex = 0, rxCount = 0;
 
-    void DrainMailboxes()
+    // Keep the mailbox loop's register saves off the empty receive path.
+    [[gnu::noinline]] void DrainMailboxes(uint16_t flags)
     {
         auto& can = Can();
-        // Snapshot once so a refilled low mailbox cannot jump ahead of this batch.
-        const auto flags = can.interruptFlags;
         rxIndex = rxCount = 0;
         for (unsigned i = 0; i < 8; ++i) {
             if (!(flags & (1u << i))) continue;

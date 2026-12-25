@@ -36,8 +36,14 @@ private:
     Transfer transfer;
     uint8_t response[IsoTp::Capacity], uploadReplay[IsoTp::Capacity];
     alignas(4) uint8_t scratch[4096];
-    uint8_t writes[2][4096];
-    bool writeInUse[2] = {};
+#ifdef MPC56x
+    // Buffer a full 64 KiB sector even with 4088-byte raw transfers.
+    static constexpr unsigned WriteSlots = 17;
+#else
+    static constexpr unsigned WriteSlots = 2;
+#endif
+    uint8_t writes[WriteSlots][4096];
+    bool writeInUse[WriteSlots] = {};
     Operation queue[30];
     unsigned head = 0, count = 0, pendingWrites = 0;
     bool operationStarted = false;

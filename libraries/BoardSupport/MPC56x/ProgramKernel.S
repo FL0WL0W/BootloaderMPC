@@ -3,8 +3,14 @@
 _start:
     li 0, 0
     mtspr 81, 0
+    # External RAM BSS and the CALRAM stack are separate ranges.
     lis 5, __kernel_clear_start@h
     ori 5, 5, __kernel_clear_start@l
+    lis 6, __kernel_clear_end@h
+    ori 6, 6, __kernel_clear_end@l
+    bl ClearRange
+    lis 5, __kernel_stack_start@h
+    ori 5, 5, __kernel_stack_start@l
     lis 6, __kernel_stack_end@h
     ori 6, 6, __kernel_stack_end@l
     bl ClearRange

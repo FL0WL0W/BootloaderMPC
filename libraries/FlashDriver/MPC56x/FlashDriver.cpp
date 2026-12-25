@@ -24,6 +24,8 @@ constexpr uint8_t WriteMask = 0x0c;
 #else
 constexpr uint8_t WriteMask = 0x08;
 #endif
+constexpr unsigned PollsPerPass = 64;
+
 uint32_t Load(uint32_t address)
 {
     uint32_t value;
@@ -102,48 +104,73 @@ public:
         case State::Idle: return terminal;
         case State::Erase: {
             if (board->Now() - started < eraseDelayTicks) return FlashStatus::Busy;
-            const auto first = Load(address), second = Load(address);
-            if ((first ^ second) & 0x40) {
-                if (!--polls) return Finish(false);
-                if (second & 0x20) {
+            for (unsigned i = 0; i < PollsPerPass; ++i) {
+                const auto first = Load(address), second = Load(address);
+                if ((first ^ second) & 0x40) {
+                    if (!(second & 0x20)) {
+                        if (!--polls) return Finish(false);
+                        continue;
+                    }
+                    // DQ6 may stop toggling just as DQ5 is asserted.
                     const auto check = Load(address);
                     if ((check ^ Load(address)) & 0x40) return Finish(false);
-                } else return FlashStatus::Busy;
+                }
+                Store(0, 0xf0);
+                state = State::VerifyErase;
+                break;
             }
-            Store(0, 0xf0);
-            state = State::VerifyErase;
-            return FlashStatus::Busy;
+            if (state == State::Erase) return FlashStatus::Busy;
+            [[fallthrough]];
         }
         case State::VerifyErase:
             for (unsigned i = 0; i < 256 && offset < length; ++i, offset += 4)
                 if (Load(address + offset) != 0xffffffff) return Finish(false);
             return offset == length ? Finish(true) : FlashStatus::Busy;
-        case State::Program: {
-            const auto word = uint32_t(data[offset]) << 24 | uint32_t(data[offset + 1]) << 16 |
-                uint32_t(data[offset + 2]) << 8 | data[offset + 3];
-            const auto old = Load(address + offset);
-            if ((old & word) != word) return Finish(false);
-            if (old == word) {
-                offset += 4;
-                return offset == length ? Finish(true) : FlashStatus::Busy;
+        case State::VerifyWord: {
+            // Keep the target, expected value and timeout in registers between reads.
+            const auto target = address + offset;
+            const auto word = expected;
+            auto remaining = polls;
+            unsigned budget = PollsPerPass;
+            while (Load(target) != word) {
+                if (!--remaining) return Finish(false);
+                if (!--budget) {
+                    polls = remaining;
+                    return FlashStatus::Busy;
+                }
             }
-            // Enter unlock bypass once per request, on the first changed word.
-            if (!unlockBypass) {
-                Unlock(0x20);
-                unlockBypass = true;
-            }
-            Store(0, 0xa0);
-            Store(address + offset, word);
-            expected = word;
-            polls = 100000;
-            state = State::VerifyWord;
-            return FlashStatus::Busy;
-        }
-        case State::VerifyWord:
-            if (Load(address + offset) != expected) return --polls ? FlashStatus::Busy : Finish(false);
             offset += 4;
+            if (offset == length) return Finish(true);
+            // Issue the next command now so CAN service overlaps programming.
             state = State::Program;
-            return offset == length ? Finish(true) : FlashStatus::Busy;
+            [[fallthrough]];
+        }
+        case State::Program:
+            // Skip runs of matching words without starving CAN or the watchdog.
+            for (unsigned i = 0; i < PollsPerPass; ++i) {
+                const auto target = address + offset;
+                const auto word = uint32_t(data[offset]) << 24 | uint32_t(data[offset + 1]) << 16 |
+                    uint32_t(data[offset + 2]) << 8 | data[offset + 3];
+                const auto old = Load(target);
+                if ((old & word) != word) return Finish(false);
+                if (old == word) {
+                    offset += 4;
+                    if (offset == length) return Finish(true);
+                    continue;
+                }
+                // Enter unlock bypass once per request, on the first changed word.
+                if (!unlockBypass) {
+                    Unlock(0x20);
+                    unlockBypass = true;
+                }
+                Store(0, 0xa0);
+                Store(target, word);
+                expected = word;
+                polls = 100000;
+                state = State::VerifyWord;
+                return FlashStatus::Busy;
+            }
+            return FlashStatus::Busy;
         }
         return Finish(false);
     }

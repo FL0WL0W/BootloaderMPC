@@ -62,9 +62,9 @@ add_subdirectory("libraries/BoardSupport/${MPC_BOARD}")
 target_compile_features(mpc_build_options INTERFACE cxx_std_20)
 target_compile_definitions(mpc_build_options INTERFACE "${MPC_DEVICE}" "MPC_BOARD_${MPC_BOARD}")
 target_compile_options(mpc_build_options INTERFACE -mcpu=${cpu} -mbig-endian
-    $<$<COMPILE_LANGUAGE:CXX>:-Oz;-Wall;-Wextra;-ffreestanding;-fPIE;-fno-exceptions;-fno-rtti;-fno-unwind-tables;-fno-asynchronous-unwind-tables;-ffunction-sections;-fdata-sections>)
+    $<$<COMPILE_LANGUAGE:CXX>:-Oz;-flto=full;-Wall;-Wextra;-ffreestanding;-fPIE;-fno-exceptions;-fno-rtti;-fno-unwind-tables;-fno-asynchronous-unwind-tables;-ffunction-sections;-fdata-sections>)
 target_link_options(mpc_build_options INTERFACE -mcpu=${cpu} --ld-path=${E200_LLVM_BIN_DIR}/ld.lld
-    -nostdlib -static -Wl,--gc-sections)
+    -flto=full -nostdlib -static -Wl,--gc-sections)
 
 add_subdirectory(libraries/IFlashDriver)
 add_subdirectory(libraries/ICANDriver)

@@ -17,6 +17,8 @@ for example `build/boards/E38`. To build only one board, select its name
 with `-DMPC_BOARD=E78` or build the `E78` target from an all-board configuration.
 CMake derives the MCU from the board selection. The LLVM build defaults to
 8 parallel jobs; change `E200_LLVM_BUILD_JOBS` to suit the host machine.
+All boards use full link-time optimization for the C++ code in each firmware
+image, including the bootloader, standalone stub, board support and kernel.
 
 In VS Code, install the CMake Tools extension and run **CMake: Build** (`F7`).
 The workspace settings select Unix Makefiles and all boards. No existing
@@ -176,7 +178,11 @@ The request does not change the programming session or flash contents.
 The kernel supports UDS ReadMemoryByAddress
 (`23`), RequestDownload (`34`), RequestUpload (`35`), TransferData (`36`),
 TransferExit (`37`), and the existing zero-seed response to `27 01`.
-Transfers support raw data and independent LZ4 blocks. Routine `FF00`
+Transfers support raw data and independent LZ4 blocks. Once the kernel sends
+`0x99`, idle time goes toward hashing flash in 256-byte slices. Background
+hashing pauses during multi-frame reception and queued flash operations.
+When another block finishes rewriting, the kernel resumes the current hash
+before starting the next queued block. Routine `FF00`
 streams the block layout and SHA-256 hashes. Routine `FF01` queues block
 erases and reports queued, running, and terminal status. On every board, `10 02` starts a fresh session inside the running kernel.
 `11 03` exits programming mode with a software reset after the `51 03`
@@ -309,6 +315,13 @@ existing MPC56x kernel and ROM configuration. E38 and E67 use distinct QSPI
 chip-select masks and flash write-enable GPIO masks. The flash driver verifies
 the device ID before accepting erase or program operations.
 
+E38 and E67 can queue 17 writes during erase, enough for a 64 KiB sector
+with WiCAN's 4,000-byte transfers. TouCAN checks the receive flags before
+scanning mailboxes. Once a word verifies, the flash driver starts the next
+changed word in the same pass so programming overlaps CAN and watchdog
+service. Each pass checks up to 64 status reads and skips up to 64 matching
+words before yielding.
+
 | Address range | Use |
 |---|---|
 | `0x00000000`–`0x0000ffff` | Bootloader and kernel payload (writable) |
@@ -318,6 +331,7 @@ the device ID before accepting erase or program operations.
 | `0x003f8080`–`0x003f887f` | Shared board support (maximum 2 KiB) |
 | `0x003fa000`–`0x003fdfff` | Kernel RAM download scratch |
 | `0x003fe000`–`0x003fe0ff` | Kernel hardware-relocated exception table |
+| `0x003ff000`–`0x003fffff` | Programming kernel stack (4 KiB of CALRAM) |
 
 The bootloader installs at zero and has reset branches at `0x8` (compact
 reset mapping) and `0x100` (ordinary reset mapping). It uses ordinary low
