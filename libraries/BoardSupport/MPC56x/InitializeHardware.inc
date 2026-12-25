@@ -1,5 +1,5 @@
 #ifdef PRESERVE_RAM_MAPPING
-    # E38 RAM handoff: disable interrupts but retain the loader's exception
+    # Standalone RAM handoff: disable interrupts but retain the loader's exception
     # state until kernel startup installs its own vectors.
     li 3, 0
     mtspr 81, 3
