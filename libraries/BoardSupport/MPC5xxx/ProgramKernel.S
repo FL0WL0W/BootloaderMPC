@@ -1,3 +1,4 @@
+#include "MachineCheck.inc"
     .section .startup,"ax"
     .globl _start
 _start:
@@ -39,10 +40,10 @@ _start:
     isync
     b ProgramKernelMain
 
-    # bool KernelReadWord(address, destination). The exception handlers recover only
+    # bool KernelProbeWord(address, destination). The exception handlers recover only
     # from the single guarded load (unprogrammed flash or bad SRAM ECC).
-    .globl KernelReadWord
-KernelReadWord:
+    .globl KernelProbeWord
+KernelProbeWord:
 ProbeLoad:
     lwz 5, 0(3)
     stw 5, 0(4)
@@ -54,7 +55,7 @@ ProbeFailed:
 
     .balign 16
 MachineCheck:
-    mfspr 5, 570
+    mfspr 5, MACHINE_CHECK_PC
     lis 6, ProbeLoad@h
     ori 6, 6, ProbeLoad@l
     cmpw 5, 6
@@ -63,8 +64,8 @@ MachineCheck:
     mtspr 572, 5
     lis 5, ProbeFailed@h
     ori 5, 5, ProbeFailed@l
-    mtspr 570, 5
-    rfmci
+    mtspr MACHINE_CHECK_PC, 5
+    RETURN_FROM_MACHINE_CHECK
 
     .balign 16
 DataStorage:

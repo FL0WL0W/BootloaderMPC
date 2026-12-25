@@ -1,19 +1,21 @@
 ENTRY(_start)
 INCLUDE Memory.ld
+INCLUDE KernelLayout.ld
 __board_support = __board_support_base;
 __boot_contract = __board_support_base - 128;
 
 MEMORY
 {
-    SRAM (rwx) : ORIGIN = __kernel_sram_base, LENGTH = 64K
+    SRAM (rwx) : ORIGIN = __kernel_scratch_end, LENGTH = MIN(__kernel_sram_base + 64K, 0x40020000) - __kernel_scratch_end
 }
 
 SECTIONS
 {
-    .text : { KEEP(*(.startup)) *(.text .text.*) *(.rodata .rodata.*) } > SRAM
+    .text __kernel_entry : { KEEP(*(.startup)) *(.text .text.*) *(.rodata .rodata.*) } > SRAM
     .data : { *(.data .data.* .sdata .sdata.* .got .got.* .got2) . = ALIGN(8); } > SRAM
-    .bss (NOLOAD) : ALIGN(8) { __kernel_clear_start = .; *(.bss .bss.* .sbss .sbss.* COMMON) } > SRAM
-    .stack (NOLOAD) : ALIGN(16) {
+    /* E78 places its zeroed runtime below the downloaded image. */
+    .bss (DEFINED(__kernel_runtime_base) ? __kernel_runtime_base : .) (NOLOAD) : ALIGN(8) { __kernel_clear_start = .; *(.bss .bss.* .sbss .sbss.* COMMON) } > SRAM
+    .stack ALIGN(ADDR(.bss) + SIZEOF(.bss), 16) (NOLOAD) : {
         __kernel_stack_start = .;
         . += 4K;
         __kernel_stack_end = .;
@@ -22,4 +24,5 @@ SECTIONS
 }
 ASSERT(ORIGIN(SRAM) >= __board_support_limit, "Kernel overlaps board support")
 
-ASSERT(_start == ORIGIN(SRAM), "Kernel must start at its load address")
+ASSERT(!DEFINED(__kernel_runtime_base) || __kernel_stack_end <= __kernel_sram_base, "Kernel runtime overlaps standalone image")
+ASSERT(_start == __kernel_entry, "Kernel must start at its load address")

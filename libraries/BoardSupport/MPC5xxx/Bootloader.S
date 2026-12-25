@@ -1,3 +1,4 @@
+#include "MachineCheck.inc"
     .section .boot,"ax"
 BootHeader:
     .long 0x005a0000  # MPC5xxx boot ID with SWT and WTE clear
@@ -48,28 +49,7 @@ _start:
     addi 5, 5, 4
     b 2b
 3:  sync
-    # Install board support at its linked SRAM address with full ECC writes.
-    addi 5, 25, __board_support_load_offset@l
-    addi 6, 25, __board_support_load_end_offset@l
-    lis 7, __board_support_base@h
-    ori 7, 7, __board_support_base@l
-4:  lwz 30, 0(5)
-    lwz 31, 4(5)
-    stmw 30, 0(7)
-    addi 5, 5, 8
-    addi 7, 7, 8
-    cmplw 5, 6
-    blt 4b
-    sync
-    lis 5, __board_support_base@h
-    ori 5, 5, __board_support_base@l
-5:  icbi 0, 5
-    addi 5, 5, 8
-    cmplw 5, 7
-    blt 5b
-    sync
-    isync
-    li 31, 0
+#include "InstallBoardSupport.inc"
 
     lis 1, __stack_end@h
     ori 1, 1, __stack_end@l
@@ -138,7 +118,7 @@ ProbeFailed:
 
     .balign 16
 MachineCheck:
-    mfspr 5, 570
+    mfspr 5, MACHINE_CHECK_PC
     mfspr 6, 63
     mfspr 7, 401
     add 6, 6, 7
@@ -148,8 +128,8 @@ MachineCheck:
     mfspr 5, 572
     mtspr 572, 5
     addi 5, 5, ProbeFailed-ProbeLoad
-    mtspr 570, 5
-    rfmci
+    mtspr MACHINE_CHECK_PC, 5
+    RETURN_FROM_MACHINE_CHECK
 
     .balign 16
 DataStorage:
@@ -171,8 +151,8 @@ UnexpectedFault:
     .globl LaunchProgrammingKernel
 LaunchProgrammingKernel:
     addi 5, 5, 8  # Skip the kernel payload header.
-    lis 7, __kernel_sram_base@h
-    ori 7, 7, __kernel_sram_base@l
+    lis 7, __kernel_entry@h
+    ori 7, 7, __kernel_entry@l
 1:  lwz 30, 0(5)
     lwz 31, 4(5)
     stmw 30, 0(7)
@@ -182,8 +162,8 @@ LaunchProgrammingKernel:
     cmplw 5, 6
     blt 1b
     sync
-    lis 5, __kernel_sram_base@h
-    ori 5, 5, __kernel_sram_base@l
+    lis 5, __kernel_entry@h
+    ori 5, 5, __kernel_entry@l
     mr 6, 5
 2:  icbi 0, 6
     addi 6, 6, 8

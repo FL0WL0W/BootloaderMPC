@@ -32,6 +32,36 @@ cross-compiler installation is needed.
 | `E92` | MPC5674F | e200z7 |
 | `GPEC2A` | MPC5674F | e200z7 |
 
+### Standalone programming kernel
+
+Download `<board>-standalone-kernel.bin` to RAM and start execution at the
+same address. These match ECU-Flasher-GUI's kernel slots.
+
+| Board | Load and entry address |
+|---|---|
+| E38, E67 | `0x00240000` |
+| E39A (E39 in the GUI) | `0x40008000` |
+| E78 | `0x40014000` |
+| E92, GPEC2A | `0x40010000` |
+
+The downloader must already provide writable, executable RAM at that address.
+On E38/E67 this requires external RAM access before the first stub instruction.
+
+The stub copies the same board support image as the bootloader to
+`0x003f8080` on E38/E67 or `0x40000080` on MPC5xxx. It clears the retained
+contract, initializes the board, services the watchdogs and enters the kernel.
+Both launchers pass reference and system clock frequencies in PowerPC registers
+r3 and r4. Kernel startup preserves these until the C++ entry point.
+
+The build measures the stub including board support, aligns its end to 16 bytes
+and generates `KernelLayout.ld` for the kernel and bootloader. The standalone
+binary contains the stub followed immediately by `<board>-program-kernel.bin`.
+The bootloader copies just that kernel to the linked entry after the stub.
+Use the matching `<board>-program-kernel.elf` for kernel symbols.
+Rebuild both images together when board support changes.
+
+### Bootloader images
+
 Each build produces a compact `<board>-bootloader.bin` with the kernel
 payload immediately after the bootloader. Flash it at the default RCHW address
 `0x00004000` on E78, E39A, E92 and GPEC2A (the MPC5xxx group in this project).
@@ -104,7 +134,7 @@ On MPC5xxx boards, at reset the flash bootloader copies the embedded board-suppo
 through its shared `IBoardSupport` instance. The bootloader reserves the linked image's exact
 size, with a 2 KiB link-time limit.
 On MPC5xxx boards, in programming mode the bootloader checks the kernel payload length and
-CRC-32, copies it to `0x40010000`, synchronizes the caches, and branches to
+CRC-32, copies it to the linked kernel entry, synchronizes the caches, and branches to
 the SRAM entry. The kernel initializes its own stack and workspace,
 then uses the same RAM-resident `IBoardSupport` instance for watchdog service and timing.
 
@@ -127,9 +157,13 @@ transfers. ISO-TP in the kernel must enforce block size and separation time.
 
 CMake selects the program kernel implementation and drivers by MCU.
 `MPC5xxx.cpp` defines the SRAM size, TLB entry count, and shadow regions
-for MPC5566 and MPC5674F. `MPC56x.cpp` handles E38 and E67. MPC5xxx flash reads and hashes use guarded word loads. A
-faulting word contributes four `0xFF` bytes, and readable words retain their
-actual contents. The kernel uses ISO-TP at 500 kbit/s on
+for MPC5566 and MPC5674F. `MPC56x.cpp` handles E38 and E67.
+
+MPC5xxx flash reads and hashes retry a faulting word with ECSM reporting
+enabled. A matching noncorrectable flash event supplies the corresponding
+32-bit half of the captured bus data. If recovery fails, the kernel returns
+four `0xFF` bytes. Flash programming checks require a successful direct read.
+The kernel uses ISO-TP at 500 kbit/s on
 request ID `0x7E0` and response ID `0x7E8`.
 
 ## Programming services
@@ -162,9 +196,10 @@ The RAM programming kernel can erase and program all mapped flash blocks,
 including the bootloader and embedded kernel. Verify the replacement image
 before resetting, since an interrupted bootloader update may require external
 recovery. C90 flash writes use eight-byte alignment and require a confirmed erase
-for changed ECC units. MPC56x external flash writes use four-byte alignment. On MPC5xxx boards, RAM downloads are
-restricted to the kernel's initialized scratch region at
-`0x40002000`–`0x4000ffff` to protect the reserved boot contract and running code.
+for changed ECC units. MPC56x external flash writes use four-byte alignment. 
+On MPC5xxx boards, RAM downloads start at `0x40002000` and extend through
+`0x40007fff` on E39A/E78 or `0x4000ffff` on E92/GPEC2A. E78 places its
+zero-initialized buffers and stack at `0x40008000` below the 48 KiB image window.
 
 ## Application interface
 

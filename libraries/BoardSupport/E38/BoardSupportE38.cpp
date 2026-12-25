@@ -52,6 +52,7 @@ class BoardSupportE38 final : public MPC56xBoardSupport {
 public:
     void Initialize(Word& reference, Word& system) override
     {
+        ConfigureFlashChipSelect();
         StartPll(reference, system);
         // UMCR: run IMB3 at the full system clock for TouCAN and QSPI.
         // Keep the reset IRQ routing (8 levels). HSPEED resets to half speed.
@@ -64,9 +65,6 @@ public:
         // before starting the rolling watchdog sequence.
         StartTransfer(0x85f0);
         StartWatchdogService();
-        ConfigureApplicationWatchdog(0);
-        WaitForStartupStatus();
-        ServiceWatchdogs();
     }
 
     void ServiceWatchdogs() override
@@ -76,32 +74,6 @@ public:
     }
 
 private:
-    void WaitForStartupStatus() const
-    {
-        auto& data = Reg<uint32_t>(0x002fc028);
-        auto& direction = Reg<uint32_t>(0x002fc02c);
-        constexpr uint32_t C1 = 0x40000000u;
-        constexpr uint32_t C3 = 0x10000000u;
-        if (!(data & C1)) return;
-
-        // Stock E38 0x3518–0x353C: raise C1/C3, then clear the external byte.
-        data = data | C1 | C3;
-        direction = direction | C1 | C3;
-        data = data | C1 | C3;
-        asm volatile("sync" ::: "memory");
-        auto& status = Reg<uint8_t>(0x00259e00);
-        status = 0;
-        asm volatile("sync" ::: "memory");
-
-        // Stock 0x3550 shares one elapsed count across states and boots on timeout.
-        for (unsigned elapsed = 0; ; ++elapsed) {
-            const auto reply = status;
-            if (reply == 0x22 || elapsed >= (reply == 0x11 ? 24u : 8u)) return;
-            const auto start = Now();
-            while (Now() - start < 1000u) {}
-        }
-    }
-
     static void StartTransfer(uint16_t command)
     {
         Reg<uint16_t>(Qspi + 0x180) = command;

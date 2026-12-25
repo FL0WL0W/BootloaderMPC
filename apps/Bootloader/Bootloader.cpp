@@ -19,7 +19,7 @@ static_assert(MPC_PROGRESS_THRESHOLD >= 0);
 
 extern "C" bool ReadWord(Word address, void* result);
 extern "C" void ClearContract();
-extern "C" [[noreturn]] void LaunchProgrammingKernel(Word bootloaderAddress, Word bootloaderSize,
+extern "C" [[noreturn]] void LaunchProgrammingKernel(Word referenceClockHz, Word systemClockHz,
                                                      Word header, Word end);
 
 bool ValidateProgrammingKernel(IBoardSupport& board, Word header, Word end)
@@ -279,7 +279,7 @@ extern "C" mpc::Word BootMain(mpc::Word bootloaderRchw, mpc::Word imageSize,
     if (systemClockHz != 0 && referenceClockHz != 0) {
         if (ValidateProgrammingKernel(board, kernelHeader, kernelEnd)) {
             board.ServiceWatchdogs();
-            LaunchProgrammingKernel(bootloaderRchw, imageSize, kernelHeader, kernelEnd);
+            LaunchProgrammingKernel(referenceClockHz, systemClockHz, kernelHeader, kernelEnd);
         }
         contract.programmingReason = ProgrammingReason::ProgrammingKernelInvalid;
         Sync();

@@ -1,0 +1,3 @@
+    .section .board_support_payload,"a"
+    .balign 8
+    .incbin "@board_support_payload_path@"

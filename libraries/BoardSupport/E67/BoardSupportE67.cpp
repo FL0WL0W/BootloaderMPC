@@ -6,6 +6,7 @@ class BoardSupportE67 final : public MPC56xBoardSupport {
 public:
     void Initialize(Word& reference, Word& system) override
     {
+        ConfigureFlashChipSelect();
         StartPll(reference, system);
         // Set the flash write-enable GPIO direction before any flash command.
         Reg<uint32_t>(0x002fc02c) = 0x0c000000;

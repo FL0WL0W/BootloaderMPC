@@ -43,49 +43,7 @@ _start:
 
     .section .text.ResetEntry,"ax"
 ResetEntry:
-    li 0, 0
-    mtspr 81, 0
-    # Use low, unrelocated exception vectors while booting.
-    mtspr 560, 0
-    li 3, 0x1002
-    mtmsr 3
-    isync
-    li 3, 7
-    mtspr 158, 3
-    isync
-    # Internal watchdog service and board memory map. BR0 is the boot chip select.
-    lis 5, 0x30
-    li 3, 0x556c
-    sth 3, -0x3ff2(5)
-    li 3, -21959
-    sth 3, -0x3ff2(5)
-    # Enable the software watchdog with the stock 40 ms timeout at 40 MHz.
-    lis 3, 0x030d
-    ori 3, 3, 0xff8f
-    stw 3, -0x3ffc(5)
-    lis 3, 0xffe0
-    ori 3, 3, 0x20
-    stw 3, -0x3efc(5)
-    li 3, 0x109
-    stw 3, -0x3f00(5)
-    lis 3, 0xfffc
-    ori 3, 3, 0x20
-    stw 3, -0x3ef4(5)
-    lis 3, 0x20
-    ori 3, 3, 9
-    stw 3, -0x3ef8(5)
-    lis 3, 0xfffe
-    stw 3, -0x3eec(5)
-    lis 3, 0x24
-    ori 3, 3, 0x823
-    stw 3, -0x3ef0(5)
-    # Board-specific SIU pin configuration, with burst accesses disabled.
-    lis 3, (MPC_SIUMCR >> 16)
-    ori 3, 3, (MPC_SIUMCR & 0xffff)
-    stw 3, -0x4000(5)
-    sync
-    isync
-
+#include "InitializeHardware.inc"
     lis 5, __data_start@h
     ori 5, 5, __data_start@l
     lis 6, __stack_end@h
@@ -98,15 +56,8 @@ ResetEntry:
     lis 7, __data_load@h
     ori 7, 7, __data_load@l
     bl CopyRange
-    lis 5, __board_support_base@h
-    ori 5, 5, __board_support_base@l
-    lis 6, __board_support_load_end@h
-    ori 6, 6, __board_support_load_end@l
-    lis 7, __board_support_load@h
-    ori 7, 7, __board_support_load@l
-    subf 6, 7, 6
-    add 6, 5, 6
-    bl CopyRange
+#include "InstallBoardSupport.inc"
+
     lis 1, __stack_end@h
     ori 1, 1, __stack_end@l
     li 0, 0
@@ -144,18 +95,6 @@ ClearRange:
     b 1b
 2:  sync
     blr
-CopyRange:
-1:  cmplw 5, 6
-    bge 2f
-    lwz 0, 0(7)
-    stw 0, 0(5)
-    addi 5, 5, 4
-    addi 7, 7, 4
-    b 1b
-2:  sync
-    isync
-    blr
-
     .globl ReadWord
 ReadWord:
 ProbeLoad:
@@ -183,12 +122,12 @@ UnexpectedFault:
 LaunchProgrammingKernel:
     addi 7, 5, 8
     subf 6, 7, 6
-    lis 5, __kernel_sram_base@h
-    ori 5, 5, __kernel_sram_base@l
+    lis 5, __kernel_entry@h
+    ori 5, 5, __kernel_entry@l
     add 6, 5, 6
     bl CopyRange
-    lis 5, __kernel_sram_base@h
-    ori 5, 5, __kernel_sram_base@l
+    lis 5, __kernel_entry@h
+    ori 5, 5, __kernel_entry@l
     mtctr 5
     isync
     bctr

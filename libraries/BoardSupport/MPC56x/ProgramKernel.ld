@@ -1,11 +1,12 @@
 ENTRY(_start)
 INCLUDE Memory.ld
+INCLUDE KernelLayout.ld
 __board_support = __board_support_base;
 __boot_contract = __board_support_base - 128;
 
 MEMORY
 {
-    SRAM (rwx) : ORIGIN = __kernel_sram_base, LENGTH = 128K
+    SRAM (rwx) : ORIGIN = __kernel_entry, LENGTH = __kernel_sram_base + 128K - __kernel_entry
 }
 
 SECTIONS

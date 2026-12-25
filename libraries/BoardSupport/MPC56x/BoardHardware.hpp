@@ -29,6 +29,13 @@ public:
 protected:
     static constexpr uint32_t Qspi = 0x00305000;
 
+    static void ConfigureFlashChipSelect()
+    {
+        Reg<uint32_t>(0x002fc104) = 0xffe00020; // OR0: 2 MiB flash window
+        Reg<uint32_t>(0x002fc100) = 0x109;      // BR0: write-protected at zero
+        asm volatile("sync; isync" ::: "memory");
+    }
+
     static void StartPll(Word& reference, Word& system)
     {
         reference = 4000000;

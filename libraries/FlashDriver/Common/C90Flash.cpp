@@ -1,6 +1,6 @@
 #include "C90Flash.hpp"
 
-extern "C" bool KernelReadWord(uint32_t address, uint32_t* value);
+extern "C" bool KernelProbeWord(uint32_t address, uint32_t* value);
 
 namespace mpc {
 namespace {
@@ -22,6 +22,40 @@ uint32_t BigEndian(const uint8_t* bytes)
     return uint32_t(bytes[0]) << 24 | uint32_t(bytes[1]) << 16 |
            uint32_t(bytes[2]) << 8 | bytes[3];
 }
+}
+
+// Both MPC5566 and MPC5674F latch a 64-bit flash bus transaction in ECSM.
+// Keep normal reads cheap and only enable reporting for a failed flash probe.
+extern "C" bool KernelReadWord(uint32_t address, uint32_t* value)
+{
+    if (KernelProbeWord(address, value)) return true;
+    if (address >= 0x01000000u) return false; // SRAM faults have no flash capture.
+
+    auto& config = *reinterpret_cast<volatile uint8_t*>(0xfff40043u); // ECR
+    auto& flags = *reinterpret_cast<volatile uint8_t*>(0xfff40047u);  // ESR
+    auto& faultAddress = *reinterpret_cast<volatile uint32_t*>(0xfff40050u); // FEAR
+    auto* captured = reinterpret_cast<volatile uint32_t*>(0xfff40058u); // FEDRH/L
+    constexpr uint8_t FlashNoncorrectable = 1;
+
+    const uint8_t previous = config;
+    flags = FlashNoncorrectable; // Write one to clear stale FNCE only.
+    config = previous | FlashNoncorrectable;
+    Barrier();
+    bool valid = KernelProbeWord(address, value);
+    Barrier();
+    const uint8_t status = flags;
+    if (status & FlashNoncorrectable) {
+        const uint32_t fault = faultAddress;
+        const uint32_t word = captured[(address >> 2) & 1u];
+        if (!valid && (fault >> 3) == (address >> 3) && flags == status) {
+            *value = word;
+            valid = true;
+        }
+        flags = FlashNoncorrectable;
+    }
+    config = previous;
+    Barrier();
+    return valid;
 }
 
 bool C90Flash::Initialize()
@@ -189,7 +223,7 @@ FlashStatus C90Flash::Poll()
             if ((high & low) != 0xffffffffu) programMask |= 1u << (offset / 8);
         } else {
             uint32_t existingHigh, existingLow;
-            if (!KernelReadWord(target, &existingHigh) || !KernelReadWord(target + 4, &existingLow) ||
+            if (!KernelProbeWord(target, &existingHigh) || !KernelProbeWord(target + 4, &existingLow) ||
                 existingHigh != high || existingLow != low) {
                 Finish(false);
                 return status;

@@ -10,14 +10,10 @@ volatile ProgrammingReason KernelProgrammingReason;
 
 inline void* operator new(size_t, void* address) noexcept { return address; }
 
-extern "C" [[noreturn]] void ProgramKernelMain(mpc::Word, mpc::Word)
+extern "C" [[noreturn]] void ProgramKernelMain(mpc::Word referenceClockHz, mpc::Word systemClockHz)
 {
     auto* board = mpc::GetBoardSupport();
-    const auto* api = mpc::GetBootApi();
-    const auto referenceClockHz = api ? api->referenceClockHz : 0;
-    const auto systemClockHz = api ? api->systemClockHz : 0;
-    mpc::KernelProgrammingReason = api ? mpc::Contract().programmingReason :
-        mpc::ProgrammingReason::None;
+    mpc::KernelProgrammingReason = mpc::Contract().programmingReason;
     ClearKernelBootContract();
 
     const auto timerHz = board ? board->TimerHz() : 0;
