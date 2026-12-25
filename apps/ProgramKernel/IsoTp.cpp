@@ -55,7 +55,6 @@ void IsoTp::Receive(const CANFrame& frame, uint32_t now)
         rxSize = size;
         rxOffset = 6;
         rxSequence = 1;
-        rxBlock = 0;
         rxTime = now;
         for (unsigned i = 0; i < 6; ++i) rx[i] = p[i + 2];
         flowPending = true;
@@ -71,10 +70,6 @@ void IsoTp::Receive(const CANFrame& frame, uint32_t now)
         rxTime = now;
         for (unsigned i = 0; i < size; ++i) rx[rxOffset++] = p[i + 1];
         complete = rxOffset == rxSize;
-        if (++rxBlock == 4 && !complete) {
-            rxBlock = 0;
-            flowPending = true;
-        }
     }
 }
 
@@ -103,7 +98,8 @@ void IsoTp::Service(uint32_t now)
         Receive(frame, now);
     }
     if (flowPending) {
-        const uint8_t flow[] = {0x30, 4, 0};
+        // CTS with unlimited block size and no minimum separation.
+        const uint8_t flow[] = {0x30, 0, 0};
         if (Transmit(flow, sizeof(flow))) flowPending = false;
     }
     if (!txSize || waiting) return;

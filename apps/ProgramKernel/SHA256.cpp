@@ -50,7 +50,7 @@ namespace Kernel
 
 	void SHA256::Transform(const volatile uint8_t* block)
 	{
-		uint32_t words[64];
+		uint32_t words[16];
 		if ((reinterpret_cast<uintptr_t>(block) & 3U) == 0U)
 		{
 			using Word = uint32_t __attribute__((may_alias));
@@ -76,15 +76,6 @@ namespace Kernel
 					block[offset + 3U];
 			}
 		}
-		for (size_t i = 16U; i < 64U; ++i)
-		{
-			const uint32_t s0 = RotateRight(words[i - 15U], 7U) ^
-				RotateRight(words[i - 15U], 18U) ^ (words[i - 15U] >> 3U);
-			const uint32_t s1 = RotateRight(words[i - 2U], 17U) ^
-				RotateRight(words[i - 2U], 19U) ^ (words[i - 2U] >> 10U);
-			words[i] = words[i - 16U] + s0 + words[i - 7U] + s1;
-		}
-
 		uint32_t a = _state[0];
 		uint32_t b = _state[1];
 		uint32_t c = _state[2];
@@ -93,12 +84,11 @@ namespace Kernel
 		uint32_t f = _state[5];
 		uint32_t g = _state[6];
 		uint32_t h = _state[7];
-		for (size_t i = 0U; i < 64U; ++i)
-		{
+		auto round = [&](uint32_t word, uint32_t constant) {
 			const uint32_t sum1 = RotateRight(e, 6U) ^
 				RotateRight(e, 11U) ^ RotateRight(e, 25U);
 			const uint32_t choose = (e & f) ^ (~e & g);
-			const uint32_t temporary1 = h + sum1 + choose + K[i] + words[i];
+			const uint32_t temporary1 = h + sum1 + choose + constant + word;
 			const uint32_t sum0 = RotateRight(a, 2U) ^
 				RotateRight(a, 13U) ^ RotateRight(a, 22U);
 			const uint32_t majority = (a & b) ^ (a & c) ^ (b & c);
@@ -111,6 +101,24 @@ namespace Kernel
 			c = b;
 			b = a;
 			a = temporary1 + temporary2;
+		};
+		for (size_t i = 0; i < 16; ++i)
+			round(words[i], K[i]);
+
+		// Expand one round at a time. Unrolling a full window lets the RCPU
+		// keep the sliding schedule in registers instead of external RAM.
+		for (size_t base = 16; base < 64; base += 16)
+		{
+#pragma clang loop unroll(full)
+			for (size_t i = 0; i < 16; ++i)
+			{
+				const uint32_t x = words[(i + 1) & 15];
+				const uint32_t y = words[(i + 14) & 15];
+				const uint32_t s0 = RotateRight(x, 7) ^ RotateRight(x, 18) ^ (x >> 3);
+				const uint32_t s1 = RotateRight(y, 17) ^ RotateRight(y, 19) ^ (y >> 10);
+				words[i] += s0 + words[(i + 9) & 15] + s1;
+				round(words[i], K[base + i]);
+			}
 		}
 		_state[0] += a;
 		_state[1] += b;

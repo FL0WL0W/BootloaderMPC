@@ -127,7 +127,12 @@ public:
                 offset += 4;
                 return offset == length ? Finish(true) : FlashStatus::Busy;
             }
-            Unlock(0xa0);
+            // Enter unlock bypass once per request, on the first changed word.
+            if (!unlockBypass) {
+                Unlock(0x20);
+                unlockBypass = true;
+            }
+            Store(0, 0xa0);
             Store(address + offset, word);
             expected = word;
             polls = 100000;
@@ -173,6 +178,12 @@ private:
     }
     void Close()
     {
+        // A reset command alone cannot leave AM29BDD160G unlock bypass.
+        if (unlockBypass) {
+            Store(0, 0x90);
+            Store(0, 0x00);
+            unlockBypass = false;
+        }
         Store(0, 0xf0);
         Store(Br0, savedBr);
         *reinterpret_cast<volatile uint8_t*>(Gpio) = savedGpio;
@@ -190,6 +201,7 @@ private:
     IBoardSupport* board = nullptr;
     uint32_t eraseDelayTicks = 0;
     bool supported = false;
+    bool unlockBypass = false;
     uint32_t address = 0, length = 0, offset = 0, expected = 0, started = 0, polls = 0;
     uint32_t savedBr = 0;
     uint8_t savedGpio = 0;

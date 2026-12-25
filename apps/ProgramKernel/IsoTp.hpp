@@ -21,7 +21,7 @@ private:
     uint32_t ticksPerMs;
     uint8_t rx[Capacity], tx[Capacity];
     unsigned rxSize = 0, rxOffset = 0, txSize = 0, txOffset = 0;
-    unsigned rxSequence = 0, rxBlock = 0, txSequence = 0, txBlock = 0, txAllowance = 0;
+    unsigned rxSequence = 0, txSequence = 0, txBlock = 0, txAllowance = 0;
     uint32_t rxTime = 0, txTime = 0, separation = 0;
     bool receiveEnabled = true;
     bool txInFlight = false;
