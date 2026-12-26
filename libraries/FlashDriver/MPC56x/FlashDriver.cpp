@@ -36,29 +36,60 @@ bool Toggling(uint32_t address)
     const auto first = Load(address);
     return (first ^ Load(address)) & 0x40;
 }
-void Unlock(uint32_t command)
+void Unlock(uint32_t command, uint32_t sector = 0)
 {
     Store(0x1554, 0xaa);
     Store(0xaa8, 0x55);
-    Store(0x1554, command);
+    Store(sector + 0x1554, command);
 }
+bool SelectDevice(uint32_t sector)
+{
+    Unlock(0x90, sector);
+    const auto manufacturer = Load(sector) & 0xffff;
+    const auto device = Load(sector + 4) & 0xffff;
+    return manufacturer == 1 && device == 0x7e;
+}
+bool ReadPpb(uint32_t base, bool& set)
+{
+    // Confirm autoselect before interpreting a zero in the array as a clear PPB.
+    const bool identified = SelectDevice(base);
+    const auto ppb = Load(base + 8) & 0xff;
+    Store(0, 0xf0);
+    set = ppb == 1;
+    return identified && ppb <= 1;
+}
+uint32_t ProtectionStatus(uint32_t sector)
+{
+    Unlock(0x58, sector);
+    // DQ0 is the DYB. DQ1 reports the independent PPB lock.
+    const auto status = Load(sector) & 0xff;
+    Store(0, 0xf0);
+    return status;
+}
+bool SetDynamicProtection(uint32_t sector, bool protect)
+{
+    Unlock(0x48, sector);
+    Store(sector, protect);
+    Store(0, 0xf0);
+    return (ProtectionStatus(sector) & ~2u) == protect;
+}
+
 class Driver final : public IFlashDriver {
 public:
     bool Initialize() override
     {
+        if (state != State::Idle) return false;
         board = GetBoardSupport();
         if (!board || !board->TimerHz()) return false;
         // Wait 100 microseconds before polling the erase status.
         eraseDelayTicks = board->TimerHz() / 10000u;
         Open();
-        Unlock(0x90);
-        const auto manufacturer = Load(0) & 0xffff;
-        const auto device = Load(4) & 0xffff;
+        const bool identified = SelectDevice(0);
         const auto extended = Load(0x38) & 0xff;
         const auto boot = Load(0x3c) & 0xff;
-        Close();
         upperBank = boot == 1 ? 0x180000u : 0x80000u;
-        supported = manufacturer == 1 && device == 0x7e && extended == 8 && boot <= 1;
+        supported = identified && extended == 8 && boot <= 1;
+        if (!Close()) supported = false;
         return supported;
     }
     const FlashBlock* GetBlockLayout(size_t& count) const override
@@ -75,10 +106,7 @@ public:
         if (state != State::Idle || index >= BlockCount) return false;
         const auto block = layout.blocks[index];
         if (!CanWrite(block.address, block.size)) return false;
-        address = block.address;
-        length = block.size;
-        offset = 0;
-        Open();
+        if (!Prepare(block.address, block.size, State::Erase)) return false;
         Unlock(0x80);
         Store(0x1554, 0xaa);
         Store(0xaa8, 0x55);
@@ -99,11 +127,8 @@ public:
     bool StartProgram(uint32_t target, const uint8_t* bytes, uint32_t size) override
     {
         if (state != State::Idle || !bytes || ((target | size) & 3) || !CanWrite(target, size)) return false;
-        address = target;
-        length = size;
+        if (!Prepare(target, size, State::Program)) return false;
         data = bytes;
-        offset = 0;
-        Open();
         state = State::Program;
         return true;
     }
@@ -211,7 +236,89 @@ private:
         *reinterpret_cast<volatile uint8_t*>(Gpio) = savedGpio | MPC_FLASH_WRITE_MASK;
         asm volatile("sync" ::: "memory");
     }
-    void Close()
+    // Am29BDD160G table 20, x32 bus. WP is word address 111X10,
+    // A6 selects the bulk erase operation. These are PPB commands only.
+    bool ChangePpb(uint32_t base, bool erase)
+    {
+        const uint32_t wp = base + (0x3a + (erase ? 0x40 : 0)) * 4;
+        if (ProtectionStatus(base) > 1) return false;
+        Unlock(0x60);
+        Store(wp, erase ? 0x60 : 0x68);
+        const auto start = board->Now();
+        // On the bench E67 a lower-bank PPB program returned ordinary
+        // array data at WP while DQ6 toggled in the upper bank.
+        while (Toggling(0) || Toggling(upperBank)) {
+            board->ServiceWatchdogs();
+            if (board->Now() - start >= board->TimerHz() * 5u) {
+                Store(0, 0xf0);
+                return false;
+            }
+        }
+        Store(wp, erase ? 0x40 : 0x48);
+        const auto result = Load(wp) & 0xff;
+        Store(0, 0xf0);
+        // The bench E67 returns 1 after both operations, including a bulk
+        // erase that reads clear across reset. Verify erase by autoselect
+        // on every sector below. Never repeat a bulk erase based on DQ0.
+        return erase ? result <= 1 : result == 1;
+    }
+    bool PpbsMatch(bool expectedSet)
+    {
+        for (const auto& block : layout.blocks) {
+            bool set;
+            if (!ReadPpb(block.address, set) || set != expectedSet) return false;
+        }
+        return true;
+    }
+    bool ClearPpbs()
+    {
+        // The chip only supports bulk PPB erase. Preprogram every group
+        // first to avoid over-erasure. Adjacent sectors can share a PPB.
+        for (const auto& block : layout.blocks) {
+            board->ServiceWatchdogs();
+            bool set;
+            if (!ReadPpb(block.address, set)) return false;
+            if (!set && !ChangePpb(block.address, false)) return false;
+        }
+        return PpbsMatch(true) && ChangePpb(0, true) && PpbsMatch(false);
+    }
+    bool PrepareSector(unsigned index, State operation)
+    {
+        const auto base = layout.blocks[index].address;
+        bool set;
+        if (!ReadPpb(base, set)) return false;
+        // Only an erase of a protected target can clear persistent bits.
+        // They stay clear across subsequent writes and resets.
+        if (set && (operation != State::Erase || ProtectionStatus(base) > 1 || !ClearPpbs()))
+            return false;
+
+        const auto dyb = ProtectionStatus(base) & ~2u;
+        if (!dyb) return true;
+        if (dyb != 1) return false;
+        // A clear may take effect even if its readback subsequently fails.
+        restoreDyb[index] = true;
+        return SetDynamicProtection(base, false);
+    }
+    bool Prepare(uint32_t target, uint32_t size, State operation)
+    {
+        address = target;
+        length = size;
+        offset = 0;
+        Open();
+        // A program request can straddle a sector boundary. Check the entire
+        // range before issuing the first erase or word program command.
+        for (unsigned i = 0; i < BlockCount; ++i) {
+            const auto [base, size] = layout.blocks[i];
+            if (base >= address + length) break;
+            if (base + size <= address) continue;
+            if (!PrepareSector(i, operation)) {
+                Finish(false);
+                return false;
+            }
+        }
+        return true;
+    }
+    bool Close()
     {
         // A reset command alone cannot leave AM29BDD160G unlock bypass.
         if (unlockBypass) {
@@ -220,13 +327,20 @@ private:
             unlockBypass = false;
         }
         Store(0, 0xf0);
+        bool restored = true;
+        for (unsigned i = 0; i < BlockCount; ++i) {
+            if (!restoreDyb[i]) continue;
+            if (supported && SetDynamicProtection(layout.blocks[i].address, true)) restoreDyb[i] = false;
+            else restored = false;
+        }
         Store(Br0, savedBr);
         *reinterpret_cast<volatile uint8_t*>(Gpio) = savedGpio;
         asm volatile("sync" ::: "memory");
+        return restored;
     }
     FlashStatus Finish(bool success)
     {
-        Close();
+        if (!Close()) success = false;
         // Block queued programs after a failed erase until reinitialization.
         if (!success) supported = false;
         state = State::Idle;
@@ -239,6 +353,7 @@ private:
     uint32_t eraseDelayTicks = 0, upperBank = 0;
     bool supported = false;
     bool unlockBypass = false;
+    bool restoreDyb[BlockCount]{};
     uint32_t address = 0, length = 0, offset = 0, expected = 0, started = 0, polls = 0;
     uint32_t savedBr = 0;
     uint8_t savedGpio = 0;

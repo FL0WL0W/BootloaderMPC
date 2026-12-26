@@ -344,9 +344,28 @@ QSPI and watchdog startup sequence. Each board supplies its QSPI pin and
 chip-select settings. Its CMake file defines `MPC_FLASH_WRITE_MASK` for
 both GPIO direction and flash writes (C4 on E38, C4 and C5 on E67).
 
-The flash driver verifies the device ID before accepting writes and
-rejects an erase if only the opposite bank shows activity. After a flash
-failure it blocks queued writes until the kernel restarts.
+Before each erase or program request, the driver checks the device ID and
+protection of every affected sector. It temporarily clears dynamic protection
+bits (DYBs) as needed, then restores and verifies them on success or failure
+before releasing the write-enable pins.
+
+An ordinary sector erase automatically clears persistent protection if
+the target has a persistent protection bit (PPB) set and the global lock
+is open. **All PPBs on the chip stay clear after programming and reset**,
+including those for sectors outside the request. The driver erases data
+only in the target sector. It leaves PPBs untouched on unprotected erases and refuses direct
+programming of a persistently protected sector. A locked PPB map prevents
+erasing a protected sector.
+
+The [Am29BDD160G datasheet](https://datasheet.octopart.com/AM29BDD160GB64CKE-AMD-datasheet-182222654.pdf#page=44)
+specifies a minimum endurance of 100 PPB cycles. The driver preprograms
+and verifies every PPB before a single bulk clear, then verifies all 46
+sectors before issuing the data erase. An interruption during preprogramming
+can leave additional sectors protected.
+
+The driver rejects an erase if only the opposite bank shows activity.
+Any flash failure, including a failed protection check or restore, blocks
+queued writes until the kernel restarts.
 
 E38 and E67 can queue 17 writes during erase, enough for a 64 KiB sector
 with WiCAN's 4,000-byte transfers. TouCAN checks the receive flags before
@@ -389,5 +408,11 @@ The bench E67 cold-booted from the complete installed bootloader. WiCAN
 erased, programmed and read back an 8 KiB sector at `0x1fe000` and a
 64 KiB sector at `0x10000`. After clearing both test areas, all 46 sector
 hashes matched `Bootloader-E67-Full.bin`.
+
+In a separate E67 RAM test, the driver restored a deliberately set DYB at
+`0x1fe000` after erase, successful programming and a failed second word.
+The test read the bit back before reset. With a PPB set on sector 45,
+erasing sector 8 left that PPB set. An ordinary WiCAN flash of sector 45
+then passed byte-for-byte readback and left all 46 PPBs clear after reset.
 
 The application header is a new layout for firmware built to use this bootloader.
