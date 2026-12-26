@@ -43,12 +43,10 @@ public:
         can.interruptMask = 0;
         can.interruptControl = 0;
         can.control0 = 0; // Push-pull TX, normal polarity, error interrupts masked.
-#ifdef MPC_BOARD_E38
-        // E38 needs CAN B to release TX while idle, even when only A is used.
+        // Halt CAN B and release its TX pin while CAN A is active.
         auto& canB = *reinterpret_cast<volatile Registers*>(0x00307480);
         canB.mcr = 0x5900; // Stock freeze and halt configuration.
         canB.control0 = 0x02; // Open drain, error interrupts masked.
-#endif
         // One sync quantum; sample at 13/16 and allow resync up to phase 2.
         constexpr unsigned phase2 = quantaPerBit * 3 / 16;
         constexpr unsigned phase1 = (quantaPerBit - 1 - phase2) / 2;

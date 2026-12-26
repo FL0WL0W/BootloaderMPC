@@ -19,11 +19,6 @@ constexpr Layout layout;
 constexpr uint32_t FlashEnd = 0x200000;
 constexpr uint32_t Br0 = 0x002fc100;
 constexpr uint32_t Gpio = 0x002fc028;
-#ifdef MPC_BOARD_E67
-constexpr uint8_t WriteMask = 0x0c;
-#else
-constexpr uint8_t WriteMask = 0x08;
-#endif
 constexpr unsigned PollsPerPass = 64;
 
 uint32_t Load(uint32_t address)
@@ -35,6 +30,11 @@ uint32_t Load(uint32_t address)
 void Store(uint32_t address, uint32_t value)
 {
     asm volatile("stw %0,0(%1); sync" :: "r"(value), "r"(address) : "memory");
+}
+bool Toggling(uint32_t address)
+{
+    const auto first = Load(address);
+    return (first ^ Load(address)) & 0x40;
 }
 void Unlock(uint32_t command)
 {
@@ -57,6 +57,7 @@ public:
         const auto extended = Load(0x38) & 0xff;
         const auto boot = Load(0x3c) & 0xff;
         Close();
+        upperBank = boot == 1 ? 0x180000u : 0x80000u;
         supported = manufacturer == 1 && device == 0x7e && extended == 8 && boot <= 1;
         return supported;
     }
@@ -82,6 +83,14 @@ public:
         Store(0x1554, 0xaa);
         Store(0xaa8, 0x55);
         Store(address, 0x30);
+        // A blank sector could pass verification even if the other bank
+        // accepted the erase. Cancel during the sector selection window.
+        const uint32_t other = address < upperBank ? upperBank : 0;
+        if (!Toggling(address) && Toggling(other)) {
+            Store(other, 0xf0);
+            Finish(false);
+            return false;
+        }
         started = board->Now();
         polls = 5000000;
         state = State::Erase;
@@ -112,8 +121,7 @@ public:
                         continue;
                     }
                     // DQ6 may stop toggling just as DQ5 is asserted.
-                    const auto check = Load(address);
-                    if ((check ^ Load(address)) & 0x40) return Finish(false);
+                    if (Toggling(address)) return Finish(false);
                 }
                 Store(0, 0xf0);
                 state = State::VerifyErase;
@@ -200,7 +208,7 @@ private:
         savedBr = Load(Br0);
         savedGpio = *reinterpret_cast<volatile uint8_t*>(Gpio);
         Store(Br0, savedBr & ~0x100u);
-        *reinterpret_cast<volatile uint8_t*>(Gpio) = savedGpio | WriteMask;
+        *reinterpret_cast<volatile uint8_t*>(Gpio) = savedGpio | MPC_FLASH_WRITE_MASK;
         asm volatile("sync" ::: "memory");
     }
     void Close()
@@ -219,6 +227,8 @@ private:
     FlashStatus Finish(bool success)
     {
         Close();
+        // Block queued programs after a failed erase until reinitialization.
+        if (!success) supported = false;
         state = State::Idle;
         terminal = success ? FlashStatus::Success : FlashStatus::Failed;
         return terminal;
@@ -226,7 +236,7 @@ private:
     State state = State::Idle;
     FlashStatus terminal = FlashStatus::Idle;
     IBoardSupport* board = nullptr;
-    uint32_t eraseDelayTicks = 0;
+    uint32_t eraseDelayTicks = 0, upperBank = 0;
     bool supported = false;
     bool unlockBypass = false;
     uint32_t address = 0, length = 0, offset = 0, expected = 0, started = 0, polls = 0;

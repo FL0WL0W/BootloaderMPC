@@ -1,5 +1,8 @@
 mpc_board(BoardSupportE38.cpp DEVICE MPC56x CPU rcpu INCLUDES ../MPC56x)
 
+# Port C outputs driven high during flash commands.
+target_compile_definitions(mpc_build_options INTERFACE MPC_FLASH_WRITE_MASK=0x08u)
+
 mpc_board_image(BoardSupport LINKER ../MPC56x/BoardSupport.ld)
 mpc_board_image(Standalone STARTUP ../MPC56x/Standalone.S LINKER ../../../linker/standalone.ld)
 mpc_board_image(ProgramKernel STARTUP ../MPC56x/ProgramKernel.S LINKER ../MPC56x/ProgramKernel.ld)

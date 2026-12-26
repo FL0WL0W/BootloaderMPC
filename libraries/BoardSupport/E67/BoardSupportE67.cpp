@@ -2,59 +2,35 @@
 
 namespace mpc {
 namespace {
-class BoardSupportE67 final : public MPC56xBoardSupport {
-public:
-    void Initialize(Word& reference, Word& system) override
-    {
-        ConfigureFlashChipSelect();
-        StartPll(reference, system);
-        // Set the flash write-enable GPIO direction before any flash command.
-        Reg<uint32_t>(0x002fc02c) = 0x0c000000;
-        Reg<uint8_t>(0x002fc028) = 0x08;
-        WaitForPllAndStartTimebase(system);
-        Reg<uint16_t>(Qspi) = Reg<uint16_t>(Qspi) & 0x7fff;
-        Reg<uint16_t>(Qspi + 0x1a) = 0;
-        Reg<uint16_t>(Qspi + 0x1c) = 0;
-        Reg<uint8_t>(Qspi + 0x1e) = 0;
-        Reg<uint16_t>(Qspi + 0x14) = 0x78;
-        Reg<uint8_t>(Qspi + 0x16) = 0x3b;
-        Reg<uint8_t>(Qspi + 0x17) = 0xfe;
-        Reg<uint16_t>(Qspi + 0x18) = 0x8004;
-        // The stock reset routine sends this companion configuration word
-        // before starting the rolling watchdog sequence.
-        StartTransfer(0x85f0);
-        StartWatchdogService();
-    }
+struct E67 {
+    static constexpr uint8_t QspiPins = 0x3b;
+    static constexpr uint8_t WatchdogSelect = 0x0e;
 
-    void ServiceWatchdogs() override
-    {
-        if (!WatchdogDue()) return;
-        word ^= 0x3e00;
-        StartTransfer(word);
-    }
-
-private:
-    static constexpr uint8_t Select = 14;
-
-    static void StartTransfer(uint16_t command)
-    {
-        Reg<uint16_t>(Qspi + 0x180) = command;
-        Reg<uint16_t>(Qspi + 0x182) = 0;
-        Reg<uint16_t>(Qspi + 0x184) = 0;
-        Reg<uint8_t>(Qspi + 0x1c0) = 0xf0 | Select;
-        Reg<uint8_t>(Qspi + 0x1c1) = 0xf0 | Select;
-        Reg<uint8_t>(Qspi + 0x1c2) = 0x70 | Select;
-        (void)Reg<uint8_t>(Qspi + 0x1f);
-        Reg<uint8_t>(Qspi + 0x1f) = 0;
-        Reg<uint16_t>(Qspi + 0x1c) = 0x200;
-        asm volatile("eieio" ::: "memory");
-        Reg<uint16_t>(Qspi + 0x1a) = 0x8c01;
-    }
-
-    uint16_t word = 0x5400;
+    static void InitializeOutputs();
 };
 
-constinit BoardSupportE67 board;
+void E67::InitializeOutputs()
+{
+    // ROM 0x2718 sets pad drive and pull configuration.
+    Reg<uint32_t>(0x002fc038) = 0;
+    Reg<uint32_t>(0x002fc03c) = 0xf3580000;
+
+    ConfigureMios();
+    // ROM table at 0x0f50 selects 0x6467 for MPWM17 on E67.
+    ConfigurePwmOutputs(0x6467);
+
+    // ROM 0x0c38: B5 and B7-B10 low. Preload data before enabling outputs.
+    Reg<uint16_t>(0x00306100) = 0;
+    Reg<uint16_t>(0x00306102) = 0x07a0;
+
+    // ROM 0x2548-0x257c sets C4 high and C5 low, preserving the other ports.
+    auto& direction = Reg<uint32_t>(0x002fc02c);
+    auto& portC = Reg<uint8_t>(0x002fc028);
+    direction = (direction & 0x00ffffffu) | (MPC_FLASH_WRITE_MASK << 24);
+    portC = (portC | 0x08u) & ~0x04u;
+}
+
+constinit MPC56xBoardSupport<E67> board;
 }
 
 constinit const BoardSupportHeader __board_support{.instance = &board};

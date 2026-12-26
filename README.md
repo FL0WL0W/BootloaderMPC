@@ -59,6 +59,23 @@ same address. These match ECU-Flasher-GUI's kernel slots.
 The downloader must already provide writable, executable RAM at that address.
 On E38/E67 this requires external RAM access before the first stub instruction.
 
+With an ST-Link V2 running bdmtoy-stlink and PySerial installed, load the
+matching release image over BDM. Substitute the adapter's serial port.
+
+```sh
+python3 tools/load-kernel.py E67 --port /dev/ttyACM0 --chunk-size 32
+```
+
+The loader checks IMMR, periodically re-enters BDM to stay ahead of the
+watchdog, restores the external RAM map, verifies each chunk and starts the
+kernel. It then switches the adapter pins to floating inputs without
+resetting the ECU. Use WiCAN for the CAN transfer.
+
+If a bank reads as all zeros after a failed erase, stop flashing. On the
+bench E67, disconnecting ECU power and ST-Link USB for 30 seconds restored
+normal reads. Power the ECU first, reconnect the adapter and verify the
+image before retrying.
+
 The stub copies the same board support image as the bootloader to
 `0x003f8080` on E38/E67 or `0x40000080` on MPC5xxx. It clears the retained
 contract, initializes the board, services the watchdogs and enters the kernel.
@@ -322,16 +339,21 @@ that reset from an ordinary powered pin reset.
 These targets use the RCPU instruction set, TouCAN A at 500 kbit/s, external
 AM29BDD160G flash (46 sectors), and QSPI watchdog service. The board support
 uses the 4 MHz reference, 40 MHz system clock and 1 MHz time base from the
-existing MPC56x kernel and ROM configuration. E38 and E67 use distinct QSPI
-chip-select masks and flash write-enable GPIO masks. The flash driver verifies
-the device ID before accepting erase or program operations.
+existing MPC56x kernel and ROM configuration. Both boards share the clock,
+QSPI and watchdog startup sequence. Each board supplies its QSPI pin and
+chip-select settings. Its CMake file defines `MPC_FLASH_WRITE_MASK` for
+both GPIO direction and flash writes (C4 on E38, C4 and C5 on E67).
+
+The flash driver verifies the device ID before accepting writes and
+rejects an erase if only the opposite bank shows activity. After a flash
+failure it blocks queued writes until the kernel restarts.
 
 E38 and E67 can queue 17 writes during erase, enough for a 64 KiB sector
 with WiCAN's 4,000-byte transfers. TouCAN checks the receive flags before
 scanning mailboxes. Once a word verifies, the flash driver starts the next
 changed word in the same pass so programming overlaps CAN and watchdog
-service. Each pass checks up to 64 status reads and skips up to 64 matching
-words before yielding.
+service. Flash commands continue in hardware while the kernel gives
+priority to incoming ISO-TP frames.
 
 | Address range | Use |
 |---|---|
@@ -363,6 +385,9 @@ board reset configuration. See section 4.3 of the device reference manual for ex
 The kernel installs its own CALRAM exception table before flash commands so
 exception fetches are independent of the external flash array.
 
-MPC56x hardware validation is pending, including cold/warm reset behavior,
-clock and QSPI timing, CAN communication and external flash operations. The
-application header is a new layout for firmware built to use this bootloader.
+The bench E67 cold-booted from the complete installed bootloader. WiCAN
+erased, programmed and read back an 8 KiB sector at `0x1fe000` and a
+64 KiB sector at `0x10000`. After clearing both test areas, all 46 sector
+hashes matched `Bootloader-E67-Full.bin`.
+
+The application header is a new layout for firmware built to use this bootloader.

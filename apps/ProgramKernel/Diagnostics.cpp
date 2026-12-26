@@ -193,6 +193,11 @@ void Diagnostics::Routine(const uint8_t* data, unsigned length)
 void Diagnostics::Operations()
 {
     if (!count) return;
+#ifdef MPC56x
+    // TouCAN needs prompt service during consecutive frames. An issued
+    // flash command continues in hardware until we can poll it again.
+    if (transport.HasPendingMessage()) return;
+#endif
     const auto& op = queue[head];
     if (!operationStarted) {
         if (op.erase && !transport.Ready()) return;
