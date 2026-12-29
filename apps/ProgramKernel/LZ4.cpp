@@ -117,9 +117,8 @@ LZ4EncodeResult EncodeLZ4Block(const uint8_t* input,
         if (literalLength > static_cast<size_t>(outputEnd - outputCursor)) {
             return LZ4EncodeResult::OutputTooSmall;
         }
-        for (size_t i = 0U; i < literalLength; ++i) {
-            *outputCursor++ = anchor[i];
-        }
+        __builtin_memcpy(outputCursor, anchor, literalLength);
+        outputCursor += literalLength;
 
         const size_t matchOffset =
             static_cast<size_t>(cursor - reference);
@@ -164,9 +163,8 @@ LZ4EncodeResult EncodeLZ4Block(const uint8_t* input,
     if (literalLength > static_cast<size_t>(outputEnd - outputCursor)) {
         return LZ4EncodeResult::OutputTooSmall;
     }
-    for (size_t i = 0U; i < literalLength; ++i) {
-        *outputCursor++ = anchor[i];
-    }
+    __builtin_memcpy(outputCursor, anchor, literalLength);
+    outputCursor += literalLength;
 
     outputSize = static_cast<size_t>(outputCursor - output);
     return LZ4EncodeResult::Success;
@@ -194,9 +192,9 @@ LZ4DecodeResult DecodeLZ4Block(const uint8_t* input,
             return LZ4DecodeResult::MalformedInput;
         }
 
-        for (size_t i = 0U; i < literalLength; ++i) {
-            output[outputOffset++] = *inputCursor++;
-        }
+        __builtin_memcpy(output + outputOffset, inputCursor, literalLength);
+        outputOffset += literalLength;
+        inputCursor += literalLength;
 
         // A raw LZ4 block ends with a literal-only sequence.
         if (inputCursor == inputEnd) {

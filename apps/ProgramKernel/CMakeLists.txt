@@ -24,6 +24,13 @@ add_executable(ProgramKernel "${ProgramKernel_startup}"
 target_link_libraries(ProgramKernel PRIVATE ProgramKernelOptions BootApi IBoardSupport
     "CANDriver_${can_driver}" "FlashDriver_${MPC_DEVICE}" mpc_build_options)
 
+# Keep Runtime.cpp's byte copy for older toolchains without the assembly file.
+set(ppc_memcpy "${E200_LLVM_SOURCE_DIR}/compiler-rt/lib/builtins/ppc/memcpy.S")
+if(cpu MATCHES "^(rcpu|e200z[3467])$" AND EXISTS "${ppc_memcpy}")
+    target_sources(ProgramKernel PRIVATE "${ppc_memcpy}")
+    set_source_files_properties(Runtime.cpp PROPERTIES COMPILE_DEFINITIONS MPC_HAVE_PPC_MEMCPY)
+endif()
+
 add_dependencies(ProgramKernel kernel_layout)
 set_target_properties(ProgramKernel PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}"

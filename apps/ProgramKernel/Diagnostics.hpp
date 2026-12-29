@@ -39,11 +39,12 @@ private:
     size_t blockCount;
     const FlashBlock* blocks;
     Transfer transfer;
-    uint8_t response[IsoTp::Capacity], uploadReplay[IsoTp::Capacity];
+    uint8_t response[IsoTp::Capacity];
+    alignas(4) uint8_t uploadReplay[IsoTp::Capacity];
     alignas(4) uint8_t scratch[4096];
     static constexpr unsigned WriteSlots = DiagnosticsConfig.writeSlots;
     static constexpr unsigned QueueSize = DiagnosticsConfig.queueSize;
-    uint8_t writes[WriteSlots][4096];
+    alignas(4) uint8_t writes[WriteSlots][4096];
     bool writeInUse[WriteSlots] = {};
     uint32_t lastEraseStatus = 0;
     Operation queue[QueueSize];

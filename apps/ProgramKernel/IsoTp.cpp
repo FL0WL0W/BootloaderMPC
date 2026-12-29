@@ -11,7 +11,7 @@ bool IsoTp::Transmit(const uint8_t* data, unsigned size)
 bool IsoTp::Send(const uint8_t* data, unsigned length)
 {
     if (!Ready() || !length || length > Capacity) return false;
-    for (unsigned i = 0; i < length; ++i) tx[i] = data[i];
+    __builtin_memcpy(tx, data, length);
     txSize = length;
     txOffset = 0;
     txSequence = 1;

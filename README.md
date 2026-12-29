@@ -12,6 +12,10 @@ cmake -S . -B build -G "Unix Makefiles" -DMPC_BOARD=ALL
 cmake --build build --parallel
 ```
 
+When upgrading an existing build, run `cmake -S . -B build -U E200_LLVM_REVISION`
+to pick up the new pinned compiler and its PowerPC memory copy routine.
+Skip this step if you intentionally pinned a custom revision.
+
 The default `ALL` selection builds every board in a separate subdirectory,
 for example `build/boards/E38`. To build only one board, select its name
 with `-DMPC_BOARD=E78` or build the `E78` target from an all-board configuration.

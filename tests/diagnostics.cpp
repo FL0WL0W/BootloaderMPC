@@ -82,6 +82,7 @@ int main(int argc, char** argv)
     constexpr unsigned hz = 16000;
     uint32_t now = 0;
     IsoTp transport(can, hz);
+    assert(reinterpret_cast<uintptr_t>(transport.Request() + 2) % 4 == 0);
     Diagnostics diagnostics(transport, support);
     auto tick = [&](Bytes input = {}) {
         can.incoming = input;

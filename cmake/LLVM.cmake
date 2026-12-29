@@ -1,7 +1,7 @@
 include(ExternalProject)
 find_package(Git REQUIRED)
 
-set(E200_LLVM_REVISION "4a058e7d89f1a7be3b58a4ba5aba4e88197204f3" CACHE STRING
+set(E200_LLVM_REVISION "6f4dd1cc35046e918bac65e264204ae3e1a60fff" CACHE STRING
     "Commit of the FL0WL0W LLVM fork")
 set(E200_LLVM_BUILD_JOBS 8 CACHE STRING "Parallel jobs for the LLVM host build")
 set(llvm_source "${CMAKE_BINARY_DIR}/_deps/llvm-src")

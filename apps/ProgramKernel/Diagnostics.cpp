@@ -115,7 +115,7 @@ void Diagnostics::TransferData(const uint8_t* request, unsigned length)
             if (pendingWrites == WriteSlots || count == QueueSize) return Negative(0x36, 0x21);
             unsigned slot = 0;
             while (writeInUse[slot]) ++slot;
-            for (unsigned i = 0; i < size; ++i) writes[slot][i] = source[i];
+            __builtin_memcpy(writes[slot], source, size);
             writeInUse[slot] = true;
             queue[(head + count++) % QueueSize] = {address, uint16_t(size), uint8_t(slot), false};
             ++pendingWrites;

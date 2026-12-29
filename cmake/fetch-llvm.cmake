@@ -1,5 +1,5 @@
 # Download the pinned fork into this build's dependency directory. Only the
-# source trees needed by the PowerPC host tools are materialized.
+# source trees needed by the PowerPC host tools and kernel are materialized.
 if(NOT EXISTS "${SOURCE_DIR}/.git")
     execute_process(
         COMMAND "${GIT}" clone --depth 1 --filter=blob:none --sparse --no-checkout
@@ -17,6 +17,7 @@ if(NOT have_revision EQUAL 0)
 endif()
 execute_process(
     COMMAND "${GIT}" -C "${SOURCE_DIR}" sparse-checkout set cmake llvm clang lld third-party libc libunwind
+        compiler-rt/lib/builtins/ppc
     COMMAND_ERROR_IS_FATAL ANY)
 execute_process(
     COMMAND "${GIT}" -C "${SOURCE_DIR}" checkout --detach "${REVISION}"

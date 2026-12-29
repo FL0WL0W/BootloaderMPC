@@ -33,6 +33,7 @@ if(NOT MPC_FIRMWARE_BUILD)
                 -G "${CMAKE_GENERATOR}"
                 "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_SOURCE_DIR}/cmake/clang-powerpc.cmake"
                 "-DE200_LLVM_BIN_DIR=${E200_LLVM_BIN_DIR}"
+                "-DE200_LLVM_SOURCE_DIR=${llvm_source}"
                 "-DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}"
                 "-DMPC_BOARD=${board}"
                 -DMPC_FIRMWARE_BUILD=ON
