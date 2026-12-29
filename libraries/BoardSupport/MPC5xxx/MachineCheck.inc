@@ -3,7 +3,7 @@
 #if defined(MPC5566)
 #define MACHINE_CHECK_PC 58  /* CSRR0 */
 #define RETURN_FROM_MACHINE_CHECK rfci
-#elif defined(MPC5674F)
+#elif defined(MPC5674F) || defined(MPC5777C)
 #define MACHINE_CHECK_PC 570 /* MCSRR0 */
 #define RETURN_FROM_MACHINE_CHECK rfmci
 #else

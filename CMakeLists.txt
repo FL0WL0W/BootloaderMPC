@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-set(supported_boards E78 E92 GPEC2A E39A E38 E67)
+set(supported_boards E78 E92 GPEC2A E39A E38 E67 E90)
 set(MPC_BOARD "ALL" CACHE STRING "Target board or ALL")
 set_property(CACHE MPC_BOARD PROPERTY STRINGS ALL ${supported_boards})
 
@@ -68,7 +68,10 @@ target_link_options(mpc_build_options INTERFACE -mcpu=${cpu} --ld-path=${E200_LL
 
 add_subdirectory(libraries/IFlashDriver)
 add_subdirectory(libraries/ICANDriver)
-if(MPC_DEVICE STREQUAL "MPC56x")
+if(MPC_DEVICE STREQUAL "MPC5777C")
+    set(kernel_support_source MPC5777C.cpp)
+    set(can_driver MCAN)
+elseif(MPC_DEVICE STREQUAL "MPC56x")
     set(kernel_support_source MPC56x.cpp)
     set(can_driver TouCAN)
 elseif(MPC_DEVICE STREQUAL "MPC5566" OR MPC_DEVICE STREQUAL "MPC5674F")

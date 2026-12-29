@@ -6,7 +6,7 @@ __board_support = __board_support_base;
 MEMORY
 {
     FLASH_IMAGE (rx) : ORIGIN = __flash_origin, LENGTH = 16K + 64K + 8
-    SRAM (rw) : ORIGIN = 0x40000000, LENGTH = 128K
+    SRAM (rw) : ORIGIN = __board_support_base - 128, LENGTH = 128K
 }
 SECTIONS
 {

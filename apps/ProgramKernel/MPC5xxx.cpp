@@ -7,15 +7,15 @@ constinit FlexCANDriver can(FlexCANModule::A);
 struct DeviceProfile {
     uint32_t sramSize;
     unsigned tlbEntries;
-    const FlashBlock* shadowRegions;
+    const MemoryRange* shadowRegions;
     size_t shadowRegionCount;
 };
 
 #if defined(MPC5566)
-constexpr FlashBlock ShadowRegions[] = {{0x00fffc00, 0x400}};
+constexpr MemoryRange ShadowRegions[] = {{0x00fffc00, 0x400}};
 constexpr DeviceProfile Profile{0x20000, 32, ShadowRegions, 1};
 #elif defined(MPC5674F)
-constexpr FlashBlock ShadowRegions[] = {{0x00efc000, 0x4000}, {0x00ffc000, 0x4000}};
+constexpr MemoryRange ShadowRegions[] = {{0x00efc000, 0x4000}, {0x00ffc000, 0x4000}};
 constexpr DeviceProfile Profile{0x40000, 64, ShadowRegions, 2};
 #else
 #error "Unsupported MPC5xxx MCU"
@@ -73,8 +73,10 @@ KernelSupport InitializeKernelSupport(uint32_t referenceClockHz)
     MapShadowRegions();
     const bool canReady = can.Initialize({referenceClockHz, 500000, {0x7e0, 0x7ff, false}});
     const bool flashReady = flash.Initialize();
-    return {can, flash, Profile.sramSize, Profile.shadowRegions, Profile.shadowRegionCount,
-            canReady && flashReady};
+    return {.can = can, .flash = flash, .ready = canReady && flashReady,
+            .sram = {0x40000000, Profile.sramSize}, .ramDownloads = KernelScratch(),
+            .shadowRegions = Profile.shadowRegions, .shadowRegionCount = Profile.shadowRegionCount,
+            .probeWord = KernelReadWord};
 }
 
 [[noreturn]] void ResetFromProgrammingKernel()

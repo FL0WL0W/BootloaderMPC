@@ -20,7 +20,7 @@ add_custom_command(OUTPUT "${stub}" "${layout}"
 add_custom_target(kernel_layout DEPENDS "${layout}" "${stub}")
 
 add_executable(ProgramKernel "${ProgramKernel_startup}"
-    Main.cpp Diagnostics.cpp IsoTp.cpp SHA256.cpp LZ4.cpp Runtime.cpp "${kernel_support_source}")
+    Main.cpp KernelMemory.cpp Diagnostics.cpp IsoTp.cpp SHA256.cpp LZ4.cpp Runtime.cpp "${kernel_support_source}")
 target_link_libraries(ProgramKernel PRIVATE ProgramKernelOptions BootApi IBoardSupport
     "CANDriver_${can_driver}" "FlashDriver_${MPC_DEVICE}" mpc_build_options)
 

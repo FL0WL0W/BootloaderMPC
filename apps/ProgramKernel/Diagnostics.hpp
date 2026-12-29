@@ -1,4 +1,5 @@
 #pragma once
+#include "DiagnosticProfile.hpp"
 #include "IsoTp.hpp"
 #include "KernelSupport.hpp"
 #include "SHA256.h"
@@ -21,10 +22,14 @@ private:
     void Request(const uint8_t* request, unsigned length);
     void TransferData(const uint8_t* request, unsigned length);
     void Routine(const uint8_t* request, unsigned length);
-    void Operations();
+    void StartInventory(unsigned length);
+    void QueueErase(unsigned index);
+    void Operations(uint32_t now, uint32_t timerHz);
     void Inventory(uint32_t now, uint32_t timerHz);
     bool HashSlice(unsigned index);
-    bool Read(uint32_t address, uint8_t* data, unsigned size);
+    bool ReadBusy(uint32_t address, unsigned size) const;
+    bool ExclusiveInventory() const;
+    void BackgroundHash();
     void Negative(uint8_t sid, uint8_t reason);
     void EraseResponse(unsigned block, uint8_t status);
     bool Writable(uint32_t address, uint32_t size) const;
@@ -36,24 +41,22 @@ private:
     Transfer transfer;
     uint8_t response[IsoTp::Capacity], uploadReplay[IsoTp::Capacity];
     alignas(4) uint8_t scratch[4096];
-#ifdef MPC56x
-    // Buffer a full 64 KiB sector even with 4088-byte raw transfers.
-    static constexpr unsigned WriteSlots = 17;
-#else
-    static constexpr unsigned WriteSlots = 2;
-#endif
+    static constexpr unsigned WriteSlots = DiagnosticsConfig.writeSlots;
+    static constexpr unsigned QueueSize = DiagnosticsConfig.queueSize;
     uint8_t writes[WriteSlots][4096];
     bool writeInUse[WriteSlots] = {};
-    Operation queue[30];
+    uint32_t lastEraseStatus = 0;
+    Operation queue[QueueSize];
     unsigned head = 0, count = 0, pendingWrites = 0;
     bool operationStarted = false;
     bool inventoryActive = false, resetRequested = false;
     unsigned inventoryBlock = 0, hashOffset = 0, hashBlock = 0;
     uint32_t lastPending = 0;
-    bool hashValid[46] = {};
-    bool hashQueued[46] = {}, rewriteTracking[46] = {};
-    uint32_t rewriteThrough[46] = {};
-    uint8_t hashes[46][32];
+    static constexpr unsigned MaxBlocks = 46; // Largest supported flash layout.
+    bool hashValid[MaxBlocks] = {};
+    bool hashQueued[MaxBlocks] = {}, rewriteTracking[MaxBlocks] = {};
+    uint32_t rewriteThrough[MaxBlocks] = {};
+    uint8_t hashes[MaxBlocks][32];
     Kernel::SHA256 hash;
 };
 }

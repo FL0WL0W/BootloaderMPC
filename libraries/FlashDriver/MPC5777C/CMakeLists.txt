@@ -1,0 +1,3 @@
+add_library(FlashDriver_MPC5777C STATIC FlashDriver.cpp Mapping.cpp)
+target_include_directories(FlashDriver_MPC5777C PUBLIC .)
+target_link_libraries(FlashDriver_MPC5777C PUBLIC IFlashDriver PRIVATE mpc_build_options IBoardSupport)

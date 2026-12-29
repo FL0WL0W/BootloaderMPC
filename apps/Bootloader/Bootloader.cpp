@@ -4,7 +4,12 @@
 
 namespace {
 using namespace mpc;
+#ifdef MPC5777C
+// BAM search order, MPC5777C reference manual table 51-6.
+constexpr Word FlashCandidates[] = {0x800000, 0x20000, 0x30000, 0, 0x10000};
+#else
 constexpr Word FlashCandidates[] = {0, 0x4000, 0x10000, 0x1c000, 0x20000, 0x30000};
+#endif
 #ifdef MPC56x
 constexpr Word ResetStatusRegister = 0x002fc288;
 constexpr Word PowerOnReset = 0x20;
@@ -141,6 +146,9 @@ Application FindApplication(IBoardSupport& board, ProgrammingReason& reason,
             (entry >= bootloaderRchw && entry - bootloaderRchw < imageSize) || (entry & 1u)) {
             continue;
         }
+#ifdef MPC5777C
+        if (entry >= 0x40000 && entry < 0x800000) continue;
+#endif
         if (header & 0x00010000u) {
             reason = ProgrammingReason::UnsupportedApplication;
             return {};

@@ -99,7 +99,8 @@ public:
     }
     bool CanWrite(uint32_t address, uint32_t size) const override
     {
-        return supported && size && address < FlashEnd && size <= FlashEnd - address;
+        return supported && size && !((address | size) & 3) &&
+               address < FlashEnd && size <= FlashEnd - address;
     }
     bool StartErase(size_t index) override
     {
@@ -126,7 +127,7 @@ public:
     }
     bool StartProgram(uint32_t target, const uint8_t* bytes, uint32_t size) override
     {
-        if (state != State::Idle || !bytes || ((target | size) & 3) || !CanWrite(target, size)) return false;
+        if (state != State::Idle || !bytes || !CanWrite(target, size)) return false;
         if (!Prepare(target, size, State::Program)) return false;
         data = bytes;
         state = State::Program;

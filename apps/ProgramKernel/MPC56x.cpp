@@ -3,7 +3,7 @@
 
 namespace mpc {
 namespace {
-constexpr FlashBlock Calram[] = {{0x003f8000, 0x8000}};
+constexpr MemoryRange Calram[] = {{0x003f8000, 0x8000}};
 }
 KernelSupport InitializeKernelSupport(uint32_t)
 {
@@ -11,7 +11,10 @@ KernelSupport InitializeKernelSupport(uint32_t)
     auto& flash = FlashDriver();
     const bool canReady = can.Initialize({40000000, 500000, {0x7e0, 0x7ff, false}});
     const bool flashReady = flash.Initialize();
-    return {can, flash, 0x20000, Calram, 1, canReady && flashReady};
+    return {.can = can, .flash = flash, .ready = canReady && flashReady,
+            .sram = {0x00240000, 0x20000}, .ramDownloads = KernelScratch(),
+            .shadowRegions = Calram, .shadowRegionCount = 1,
+            .probeWord = KernelReadWord, .directFlashHash = true};
 }
 [[noreturn]] void ResetFromProgrammingKernel()
 {

@@ -65,12 +65,17 @@ public:
         Word hid0;
         asm volatile("mfspr %0, 1008" : "=r"(hid0));
         constexpr Word TimeBaseEnable = 0x4000;
-#ifdef MPC5674F
+#if defined(MPC5674F) || defined(MPC5777C)
         constexpr Word AlternateTimeBaseClock = 0x2000;
         if (hid0 & AlternateTimeBaseClock) {
             asm volatile("mtspr 1008, %0; isync" ::
                 "r"(hid0 & ~TimeBaseEnable) : "memory");
             hid0 &= ~AlternateTimeBaseClock;
+#ifdef MPC5777C
+            // Change the source with TBEN clear and start a fresh time base.
+            asm volatile("mtspr 1008, %0; isync; mtspr 284, %1; mtspr 285, %1" ::
+                "r"(hid0 & ~TimeBaseEnable), "r"(0u) : "memory");
+#endif
         }
 #endif
         asm volatile("mtspr 1008, %0; isync" :: "r"(hid0 | TimeBaseEnable) : "memory");

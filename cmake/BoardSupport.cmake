@@ -22,7 +22,7 @@ endmacro()
 # Each image gets its own link settings. Startup belongs to the object target
 # so the relocatable bootloader used for placement includes the reset vector.
 macro(mpc_board_image image)
-    cmake_parse_arguments(arg "" "STARTUP;LINKER;ORIGIN;FLASH_END;WARM_RESET_MASK"
+    cmake_parse_arguments(arg "" "STARTUP;LINKER;MEMORY_DIR;ORIGIN;FLASH_END;WARM_RESET_MASK"
         "LINK_OPTIONS;DEPENDS;PLACEMENT_ARGS" ${ARGN})
     if(arg_UNPARSED_ARGUMENTS OR arg_KEYWORDS_MISSING_VALUES OR NOT arg_LINKER)
         message(FATAL_ERROR "Invalid ${image} configuration for ${MPC_BOARD}")
@@ -35,6 +35,9 @@ macro(mpc_board_image image)
     if("${image}" STREQUAL "Standalone")
         cmake_path(ABSOLUTE_PATH arg_STARTUP NORMALIZE OUTPUT_VARIABLE stub_startup)
         cmake_path(GET stub_startup PARENT_PATH script_dir)
+    endif()
+    if(arg_MEMORY_DIR)
+        cmake_path(ABSOLUTE_PATH arg_MEMORY_DIR NORMALIZE OUTPUT_VARIABLE script_dir)
     endif()
     if("${image}" STREQUAL "ProgramKernel" OR "${image}" STREQUAL "Bootloader")
         list(APPEND arg_LINK_OPTIONS "-L${PROJECT_BINARY_DIR}")

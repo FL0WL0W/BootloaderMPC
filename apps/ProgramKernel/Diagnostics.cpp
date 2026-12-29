@@ -1,25 +1,9 @@
 #include "Diagnostics.hpp"
 #include "LZ4.h"
 
-extern "C" bool KernelReadWord(uint32_t address, uint32_t* value);
-
 namespace mpc {
 namespace {
-#ifdef MPC56x
-constexpr uint32_t Sram = 0x00240000;
-constexpr uint32_t FlashAlignment = 4;
-#else
-constexpr uint32_t Sram = 0x40000000;
-constexpr uint32_t FlashAlignment = 8;
-#endif
-extern "C" unsigned char __kernel_scratch_start[], __kernel_scratch_end[];
-const auto ScratchStart = reinterpret_cast<uintptr_t>(__kernel_scratch_start);
-const auto ScratchEnd = reinterpret_cast<uintptr_t>(__kernel_scratch_end);
-
-bool InRange(uint32_t address, uint32_t size, uint32_t start, uint32_t length)
-{
-    return size && address >= start && address - start < length && size <= length - (address - start);
-}
+constexpr bool BackgroundHashing = DiagnosticsConfig.inventory == InventoryMode::Background;
 
 bool ParseRange(const uint8_t* data, unsigned size, uint32_t& address, uint32_t& length)
 {
@@ -41,7 +25,9 @@ void Write32(uint8_t* data, uint32_t value)
 Diagnostics::Diagnostics(IsoTp& transport, const KernelSupport& support)
     : transport(transport), board(support), blockCount(0), blocks(board.flash.GetBlockLayout(blockCount))
 {
-    for (unsigned i = 0; i < blockCount; ++i) hashQueued[i] = true;
+    if (BackgroundHashing) {
+        for (unsigned i = 0; i < blockCount; ++i) hashQueued[i] = true;
+    }
 }
 
 void Diagnostics::Negative(uint8_t sid, uint8_t reason)
@@ -52,35 +38,18 @@ void Diagnostics::Negative(uint8_t sid, uint8_t reason)
 
 bool Diagnostics::Writable(uint32_t address, uint32_t size) const
 {
-    return InRange(address, size, ScratchStart, ScratchEnd - ScratchStart) ||
-        (((address | size) & (FlashAlignment - 1)) == 0 && board.flash.CanWrite(address, size));
+    return board.ramDownloads.Contains(address, size) || board.flash.CanWrite(address, size);
 }
 
-bool Diagnostics::Read(uint32_t address, uint8_t* data, unsigned size)
+bool Diagnostics::ExclusiveInventory() const
 {
-    if (address + size < address) return false;
-    if (count) return false;
-    const uint32_t flashEnd = blocks[blockCount - 1].address + blocks[blockCount - 1].size;
-    if (!InRange(address, size, 0, flashEnd) || !board.flash.Read(address, data, size)) {
-        uint32_t word = 0xffffffffu;
-        for (unsigned i = 0; i < size; ++i) {
-            const uint32_t current = address + i;
-            if (i == 0 || !(current & 3)) {
-                word = 0xffffffffu;
-                bool readable = InRange(current, 1, Sram, board.sramSize) ||
-                    InRange(current, 1, 0, flashEnd);
-                for (size_t j = 0; !readable && j < board.shadowRegionCount; ++j) {
-                    const auto& region = board.shadowRegions[j];
-                    readable = InRange(current, 1, region.address, region.size);
-                }
-                if (readable) {
-                    if (!KernelReadWord(current & ~3u, &word)) word = 0xffffffffu;
-                }
-            }
-            data[i] = static_cast<uint8_t>(word >> (24 - (current & 3) * 8));
-        }
-    }
-    return true;
+    return !BackgroundHashing && inventoryActive;
+}
+
+bool Diagnostics::ReadBusy(uint32_t address, unsigned size) const
+{
+    if (!count && !ExclusiveInventory()) return false;
+    return !DiagnosticsConfig.ramReadsWhileBusy || !board.sram.Contains(address, size);
 }
 
 void Diagnostics::TransferData(const uint8_t* request, unsigned length)
@@ -102,13 +71,13 @@ void Diagnostics::TransferData(const uint8_t* request, unsigned length)
     const uint32_t left = transfer.length - transfer.offset;
     unsigned size;
     if (transfer.upload) {
-        if (count) return Negative(0x36, 0x21);
         const unsigned capacity = transfer.format ? 4096 : IsoTp::Capacity - 2;
         size = left < capacity ? left : capacity;
+        if (ReadBusy(address, size)) return Negative(0x36, 0x21);
         uploadReplay[0] = 0x76;
         uploadReplay[1] = sequence;
         if (transfer.format) {
-            if (!Read(address, scratch, size)) return Negative(0x36, 0x31);
+            if (!board.Read(address, scratch, size)) return Negative(0x36, 0x31);
             size_t encoded;
             Kernel::LZ4EncodeResult result;
             do {
@@ -121,7 +90,7 @@ void Diagnostics::TransferData(const uint8_t* request, unsigned length)
             uploadReplay[3] = static_cast<uint8_t>(size);
             transfer.previousLength = encoded + 4;
         } else {
-            if (!Read(address, uploadReplay + 2, size)) return Negative(0x36, 0x31);
+            if (!board.Read(address, uploadReplay + 2, size)) return Negative(0x36, 0x31);
             transfer.previousLength = size + 2;
         }
         transport.Send(uploadReplay, transfer.previousLength);
@@ -139,16 +108,16 @@ void Diagnostics::TransferData(const uint8_t* request, unsigned length)
         }
         if (size > left) return Negative(0x36, 0x71);
         if (!Writable(address, size)) return Negative(0x36, 0x31);
-        if (InRange(address, size, ScratchStart, ScratchEnd - ScratchStart)) {
+        if (board.ramDownloads.Contains(address, size)) {
             auto* destination = reinterpret_cast<volatile uint8_t*>(address);
             for (unsigned i = 0; i < size; ++i) destination[i] = source[i];
         } else {
-            if (pendingWrites == WriteSlots || count == 30) return Negative(0x36, 0x21);
+            if (pendingWrites == WriteSlots || count == QueueSize) return Negative(0x36, 0x21);
             unsigned slot = 0;
             while (writeInUse[slot]) ++slot;
             for (unsigned i = 0; i < size; ++i) writes[slot][i] = source[i];
             writeInUse[slot] = true;
-            queue[(head + count++) % 30] = {address, uint16_t(size), uint8_t(slot), false};
+            queue[(head + count++) % QueueSize] = {address, uint16_t(size), uint8_t(slot), false};
             ++pendingWrites;
         }
         const uint8_t reply[] = {0x76, sequence};
@@ -169,35 +138,56 @@ void Diagnostics::Routine(const uint8_t* data, unsigned length)
 {
     if (length < 4) return Negative(0x31, 0x13);
     if (data[1] != 1 || data[2] != 0xff) return Negative(0x31, 0x31);
-    if (data[3] == 0 && length == 4 && !inventoryActive) {
-        inventoryActive = true;
-        inventoryBlock = 0;
-        lastPending = 0;
+    if (data[3] == 3 && board.submitPassword) {
+        if (length != 37 || data[4] > 3) return Negative(0x31, 0x13);
+        if (count) return Negative(0x31, 0x21);
+        const auto status = board.submitPassword(data[4], data + 5);
+        uint8_t reply[9] = {0x71, 1, 0xff, 3, data[4]};
+        Write32(reply + 5, status);
+        transport.Send(reply, sizeof(reply));
         return;
     }
-    if (data[3] != 1 || length != 5 || data[4] >= blockCount) return Negative(0x31, 0x31);
-    const unsigned index = data[4];
-    if (!board.flash.CanWrite(blocks[index].address, blocks[index].size)) return Negative(0x31, 0x31);
+    if (data[3] == 0) return StartInventory(length);
+    if (data[3] == 1 && length == 5) return QueueErase(data[4]);
+    Negative(0x31, 0x31);
+}
+
+void Diagnostics::StartInventory(unsigned length)
+{
+    if (BackgroundHashing) {
+        if (length != 4 || inventoryActive) return Negative(0x31, 0x31);
+    } else {
+        if (length != 4) return Negative(0x31, 0x13);
+        if (inventoryActive || count) return Negative(0x31, 0x21);
+        Negative(0x31, 0x78);
+    }
+    board.flash.BeginInventory();
+    inventoryActive = true;
+    inventoryBlock = 0;
+    lastPending = 0;
+}
+
+void Diagnostics::QueueErase(unsigned index)
+{
+    const auto access = board.flash.CheckErase(index);
+    if (access == EraseAccess::NotReady) return Negative(0x31, 0x22);
+    if (access != EraseAccess::Allowed) return Negative(0x31, 0x31);
     for (unsigned i = 0; i < count; ++i) {
-        const auto& op = queue[(head + i) % 30];
+        const auto& op = queue[(head + i) % QueueSize];
         if (op.erase && op.index == index) {
             EraseResponse(index, i == 0 && operationStarted ? 1 : 0);
             return;
         }
     }
-    if (count == 30) return Negative(0x31, 0x21);
-    queue[(head + count++) % 30] = {0, 0, static_cast<uint8_t>(index), true};
+    if (count == QueueSize) return Negative(0x31, 0x21);
+    queue[(head + count++) % QueueSize] = {0, 0, static_cast<uint8_t>(index), true};
     EraseResponse(index, 0);
 }
 
-void Diagnostics::Operations()
+void Diagnostics::Operations(uint32_t now, uint32_t timerHz)
 {
-    if (!count) return;
-#ifdef MPC56x
-    // TouCAN needs prompt service during consecutive frames. An issued
-    // flash command continues in hardware until we can poll it again.
-    if (transport.HasPendingMessage()) return;
-#endif
+    if (!count || ExclusiveInventory()) return;
+    if (DiagnosticsConfig.yieldToTransport && transport.HasPendingMessage()) return;
     const auto& op = queue[head];
     if (!operationStarted) {
         if (op.erase && !transport.Ready()) return;
@@ -205,12 +195,22 @@ void Diagnostics::Operations()
             board.flash.StartProgram(op.address, writes[op.index], op.length);
         if (started) {
             operationStarted = true;
-            if (op.erase) EraseResponse(op.index, 1);
+            if (op.erase) {
+                lastEraseStatus = now;
+                EraseResponse(op.index, 1);
+            }
             return;
         }
     }
     const auto result = operationStarted ? board.flash.Poll() : FlashStatus::Failed;
-    if (result == FlashStatus::Busy || (op.erase && !transport.Ready())) return;
+    if (op.erase && !transport.Ready()) return;
+    if (result == FlashStatus::Busy) {
+        if (DiagnosticsConfig.reportEraseProgress && op.erase && now - lastEraseStatus >= timerHz) {
+            EraseResponse(op.index, 1);
+            lastEraseStatus = now;
+        }
+        return;
+    }
     if (op.erase) {
         if (hashBlock == op.index) hashOffset = 0;
         hashValid[op.index] = false;
@@ -241,15 +241,13 @@ void Diagnostics::Operations()
         if (result != FlashStatus::Success) transfer.failed = true;
     }
     operationStarted = false;
-    head = (head + 1) % 30;
+    head = (head + 1) % QueueSize;
     --count;
 }
 
 bool Diagnostics::HashSlice(unsigned index)
 {
     if (hashValid[index]) return true;
-    // The flash array only returns data outside program/erase command mode.
-    if (count) return false;
     if (!hashOffset || hashBlock != index) {
         hash.Reset();
         hashBlock = index;
@@ -258,23 +256,7 @@ bool Diagnostics::HashSlice(unsigned index)
     const auto& block = blocks[index];
     const unsigned left = block.size - hashOffset;
     const unsigned slice = left < 256 ? left : 256;
-    const auto address = block.address + hashOffset;
-#ifdef MPC56x
-    // Keep explicit word loads for the first SHA block at address zero.
-    unsigned prefix = 0;
-    if (address == 0) {
-        prefix = slice < 64 ? slice : 64;
-        if (!board.flash.Read(0, scratch, prefix)) return false;
-        hash.Update(scratch, prefix);
-    }
-    if (slice > prefix) {
-        hash.Update(reinterpret_cast<const volatile uint8_t*>(address + prefix), slice - prefix);
-    }
-#else
-    // MPC5xxx flash reads use the ECC-guarded word probe in the flash driver.
-    if (!Read(address, scratch, slice)) return false;
-    hash.Update(scratch, slice);
-#endif
+    if (!board.HashFlash(hash, block.address + hashOffset, scratch, slice)) return false;
     hashOffset += slice;
     if (hashOffset != block.size) return false;
     hash.Final(hashes[index]);
@@ -284,26 +266,35 @@ bool Diagnostics::HashSlice(unsigned index)
     return true;
 }
 
+void Diagnostics::BackgroundHash()
+{
+    // Leave time for consecutive frames without waiting for an ACK of 0x99.
+    if (count || transport.HasPendingMessage()) return;
+    // Descending writes can queue a lower block while this one is unfinished.
+    if (hashOffset && hashQueued[hashBlock]) {
+        HashSlice(hashBlock);
+        return;
+    }
+    for (unsigned i = 0; i < blockCount; ++i) {
+        if (hashQueued[i]) {
+            HashSlice(i);
+            return;
+        }
+    }
+}
+
 void Diagnostics::Inventory(uint32_t now, uint32_t timerHz)
 {
     if (!inventoryActive) {
-        // Leave time for consecutive frames, but don't wait for a peer to ACK 0x99.
-        if (count || transport.HasPendingMessage()) return;
-        // Descending writes can queue a lower block while this one is unfinished.
-        if (hashOffset && hashQueued[hashBlock]) {
-            HashSlice(hashBlock);
-            return;
-        }
-        for (unsigned i = 0; i < blockCount; ++i) {
-            if (hashQueued[i]) {
-                HashSlice(i);
-                break;
-            }
-        }
+        if (BackgroundHashing) BackgroundHash();
         return;
     }
-    if (count || !HashSlice(inventoryBlock)) {
-        if (transport.Ready() && now - lastPending >= timerHz / 16) {
+    if (!BackgroundHashing && !lastPending) lastPending = now;
+    // An exclusive inventory may have jobs queued behind it. Background
+    // inventory yields until flash returns to read mode.
+    if ((BackgroundHashing && count) || !HashSlice(inventoryBlock)) {
+        const auto interval = BackgroundHashing ? timerHz / 16 : timerHz;
+        if (transport.Ready() && now - lastPending >= interval) {
             Negative(0x31, 0x78);
             lastPending = now;
         }
@@ -321,6 +312,7 @@ void Diagnostics::Inventory(uint32_t now, uint32_t timerHz)
     Write32(response + 10, block.size);
     for (unsigned i = 0; i < 32; ++i) response[i + 14] = hashes[inventoryBlock][i];
     transport.Send(response, 46);
+    if (!BackgroundHashing) lastPending = 0;
     if (++inventoryBlock == blockCount) inventoryActive = false;
 }
 
@@ -332,6 +324,7 @@ void Diagnostics::Request(const uint8_t* data, unsigned length)
     case 0x10: {
         if (length != 2) return Negative(sid, 0x13);
         if (data[1] != 2) return Negative(sid, 0x12);
+        if (!DiagnosticsConfig.allowSessionRestart) return Negative(sid, 0x22);
         if (count) return Negative(sid, 0x21);
         transfer = {};
         inventoryActive = false;
@@ -343,7 +336,7 @@ void Diagnostics::Request(const uint8_t* data, unsigned length)
     case 0x11: {
         if (length != 2) return Negative(sid, 0x13);
         if (data[1] != 3) return Negative(sid, 0x12);
-        if (count) return Negative(sid, 0x21);
+        if (count || ExclusiveInventory()) return Negative(sid, 0x21);
         const uint8_t reply[] = {0x51, 0x03};
         resetRequested = transport.Send(reply, sizeof(reply));
         if (resetRequested) transport.StopReceiving();
@@ -360,8 +353,8 @@ void Diagnostics::Request(const uint8_t* data, unsigned length)
     case 0x23:
         if (!ParseRange(data + 1, length - 1, address, size)) return Negative(sid, 0x13);
         if (!size || size >= IsoTp::Capacity) return Negative(sid, 0x31);
-        if (count) return Negative(sid, 0x21);
-        if (!Read(address, response + 1, size)) return Negative(sid, 0x31);
+        if (ReadBusy(address, size)) return Negative(sid, 0x21);
+        if (!board.Read(address, response + 1, size)) return Negative(sid, 0x31);
         response[0] = 0x63;
         transport.Send(response, size + 1);
         return;
@@ -412,7 +405,7 @@ void Diagnostics::Service(uint32_t now, uint32_t timerHz)
         transport.Consume();
     }
     if (resetRequested) return;
-    Operations();
+    Operations(now, timerHz);
     Inventory(now, timerHz);
 }
 }

@@ -82,7 +82,7 @@ size_t C90Flash::FindBlock(uint32_t target) const
 bool C90Flash::CanWrite(uint32_t target, uint32_t size) const
 {
     const uint32_t end = target + size;
-    if (!initialized || !size || end < target) return false;
+    if (!initialized || !size || ((target | size) & 7u) || end < target) return false;
     return FindBlock(target) != count && FindBlock(end - 1) != count;
 }
 
@@ -177,8 +177,7 @@ bool C90Flash::StartErase(size_t index)
 
 bool C90Flash::StartProgram(uint32_t target, const uint8_t* source, uint32_t size)
 {
-    if (status == FlashStatus::Busy || !source || ((target | size) & 7u) ||
-        !CanWrite(target, size)) return false;
+    if (status == FlashStatus::Busy || !source || !CanWrite(target, size)) return false;
     address = target;
     data = source;
     remaining = size;
