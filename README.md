@@ -371,6 +371,22 @@ platform clock. The bootloader reports a clock initialization
 failure if the PLL does not lock and stays in programming mode. The BAM
 fallback reports unknown clock frequencies.
 
+The flash bootloader and standalone kernel run the same board initialization
+from SRAM. E78, E39A, E92 and GPEC2A retain conservative flash timing during
+PLL changes. Once locked, the 128 MHz platform uses three read wait states,
+one write wait state, line buffering and CPU instruction/data prefetch.
+The application inherits these settings. The MPC5566 uses BIUCR
+`0x00014BFD` ([Table 13-15](https://www.nxp.com/docs/pcn_attachments/15160_MPC5566RM.pdf#page=586)).
+The MPC5674F uses one shared BIUCR at `0xC3F8801C` with value `0x00016B55`
+([enhanced mode, Table 27](https://www.nxp.com/docs/en/data-sheet/MPC5674F.pdf#page=41)).
+The kernel suspends prefetch during erase and programming and invalidates
+the line buffers before restoring prefetch. Applications must also make
+BIUCR changes from SRAM.
+
+Run `python3 tests/c90.py` with Unicorn 2.1 and GNU nm after building all
+four boards to check the launchers and flash driver with simulated registers.
+PLL behavior, flash timing and throughput require bench validation.
+
 E78 services the companion watchdog on DSPI-D PCS0 using its alternating
 watchdog word. E92 uses the same DSPI module and its two-message sequence.
 GPEC2A leaves DSPI-D untouched. E39A probes its companion watchdog on

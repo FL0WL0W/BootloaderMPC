@@ -1,3 +1,4 @@
+#include "C90Timing.hpp"
 #include "DspiWatchdog.hpp"
 
 namespace mpc {
@@ -9,8 +10,7 @@ Word InitializeClock()
     constexpr Word ModulationDepth = 0x00000c00;
     constexpr Word Multiplier = 12u << 23; // 8 MHz * (12 + 4)
 
-    SetConservativeFlashTiming(0xc3f88000);
-    BusBarrier();
+    c90::PrepareClockChange();
     const Word original = Register(Fmpll);
     const Word settings = (original & ~(SynthesisFields | FailureResets | ModulationDepth)) |
         Multiplier;
@@ -21,7 +21,9 @@ Word InitializeClock()
     }
     Register(Fmpll) = settings | (original & FailureResets);
     BusBarrier();
-    return WaitForPll() ? 128000000u : 0u;
+    if (!WaitForPll()) return 0;
+    c90::EnableFlashReads128MHz();
+    return 128000000u;
 }
 
 class BoardSupportE78 final : public MPC5xxxBoardSupport {

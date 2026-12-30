@@ -1,3 +1,4 @@
+#include "C90Timing.hpp"
 #include "DspiWatchdog.hpp"
 
 namespace mpc {
@@ -28,24 +29,22 @@ public:
         core.Initialize();
         referenceClockHz = 16000000;
         timeBaseHz = systemClockHz = 0;
-        constexpr Word Lock = 1u << 3;
+        c90::PrepareClockChange();
         const Word original = Register(Fmpll);
         const Word multiplier = ((original >> 23) & 31u) + 4u;
         const Word divider = (((original >> 28) & 7u) + 1u) << ((original >> 19) & 7u);
         // Preserve a locked 128 MHz clock across the stock loader handoff.
         if (!(Register(FmpllStatus) & Lock) || multiplier != 8u * divider) {
-            SetConservativeFlashTiming(0xc3f88000);
             constexpr Word FailureEnables = 0x00024000u;
             const Word settings = (original & ~(0x7fb80c00u | FailureEnables)) | (4u << 23);
             Register(Fmpll) = settings | (1u << 19);
             BusBarrier();
-            for (Word retries = 1000000; !(Register(FmpllStatus) & Lock); --retries) {
-                if (!retries) return;
-                core.Service();
-            }
+            if (!WaitForLock()) return;
             Register(Fmpll) = settings | (original & FailureEnables);
             BusBarrier();
+            if (!WaitForLock()) return;
         }
+        c90::EnableFlashReads128MHz();
         timeBaseHz = systemClockHz = 128000000;
         DspiWatchdog::SetPad(93, 0x0604);
         DspiWatchdog::SetPad(94, 0x0504);
@@ -94,6 +93,17 @@ public:
         core.Configure(rchw, 24);
     }
 private:
+    static constexpr Word Lock = 1u << 3;
+
+    bool WaitForLock()
+    {
+        for (Word retries = 1000000; retries; --retries) {
+            if (Register(FmpllStatus) & Lock) return true;
+            core.Service();
+        }
+        return false;
+    }
+
     void Start(unsigned short command)
     {
         Register(Dspi) = Master | 1;

@@ -28,17 +28,6 @@ inline bool WaitForPll()
     return false;
 }
 
-inline void SetConservativeFlashTiming(Word flashBase)
-{
-    auto& timing = Register(flashBase + 0x1c);
-    // Restore the reset wait-state settings before raising the clock.
-    constexpr Word MaximumWaitStates = 0xff00;
-    const Word current = timing;
-    if ((current & MaximumWaitStates) != MaximumWaitStates) {
-        timing = current | MaximumWaitStates;
-    }
-}
-
 // MPC5xxx startup selects the system clock as the time-base source.
 class MPC5xxxBoardSupport : public IBoardSupport {
 public:

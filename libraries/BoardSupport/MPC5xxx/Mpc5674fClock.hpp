@@ -1,12 +1,11 @@
 #pragma once
 
 #include "BoardHardware.hpp"
+#include "C90Timing.hpp"
 
 namespace mpc {
 inline Word InitializeMpc5674fClock(Word referenceHz)
 {
-    constexpr Word FlashA = 0xc3f88000;
-    constexpr Word FlashB = 0xc3f8c000;
     constexpr Word SystemDivider = 0xc3f909a0;
     constexpr Word EnhancedSynthesizer1 = Fmpll + 8;
     constexpr Word EnhancedSynthesizer2 = Fmpll + 12;
@@ -14,9 +13,7 @@ inline Word InitializeMpc5674fClock(Word referenceHz)
     constexpr Word ModulationDepth = 0x00000700;
     constexpr Word OutputDivider = 0x3f;
 
-    SetConservativeFlashTiming(FlashA);
-    SetConservativeFlashTiming(FlashB);
-    BusBarrier();
+    c90::PrepareClockChange();
 
     const Word original = Register(EnhancedSynthesizer2);
     const Word base = original & ~(FailureResets | ModulationDepth | OutputDivider);
@@ -38,6 +35,8 @@ inline Word InitializeMpc5674fClock(Word referenceHz)
     BusBarrier();
     Register(EnhancedSynthesizer2) = base | (original & FailureResets) | 1u;
     BusBarrier();
-    return WaitForPll() ? 256000000u : 0u;
+    if (!WaitForPll()) return 0;
+    c90::EnableFlashReads128MHz();
+    return 256000000u;
 }
 }

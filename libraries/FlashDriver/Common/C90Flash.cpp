@@ -1,4 +1,5 @@
 #include "C90Flash.hpp"
+#include "C90Timing.hpp"
 
 extern "C" bool KernelProbeWord(uint32_t address, uint32_t* value);
 
@@ -7,7 +8,7 @@ namespace {
 constexpr uint32_t ProgramMode = 0x10, EraseMode = 4, HighVoltage = 1;
 constexpr uint32_t Done = 0x400, Good = 0x200;
 constexpr unsigned Mcr = 0, LowLock = 1, HighLock = 2, SecondaryLock = 3;
-constexpr unsigned LowSelect = 4, HighSelect = 5, Timing = 7;
+constexpr unsigned LowSelect = 4, HighSelect = 5;
 volatile uint32_t* Registers(unsigned controller)
 {
     return reinterpret_cast<volatile uint32_t*>(0xc3f88000u + controller * 0x4000u);
@@ -95,11 +96,7 @@ bool C90Flash::Open(unsigned c, size_t index)
 {
     auto* const r = Registers(c);
     if ((r[Mcr] & (ProgramMode | EraseMode | HighVoltage | Done)) != Done) return false;
-    // BIUCR is shared by both arrays. Offset 0x401c is reserved on MPC5674F.
-    if (!openControllers) {
-        savedTiming = Registers(0)[Timing];
-        Registers(0)[Timing] = savedTiming & ~0xf0u;
-    }
+    if (!openControllers) savedTiming = c90::DisablePrefetch();
     saved[c] = {r[LowLock], r[SecondaryLock], r[HighLock]};
     openControllers |= 1u << c;
     const uint32_t mask = Selection(index);
@@ -136,10 +133,7 @@ void C90Flash::Finish(bool success)
 {
     if (openControllers) {
         for (unsigned c = 0; c < 2; ++c) if (openControllers & (1u << c)) Close(c);
-        Registers(0)[Timing] = Registers(0)[Timing] & ~1u;
-        Barrier();
-        Registers(0)[Timing] = savedTiming;
-        Barrier();
+        c90::RestoreAfterProgramming(savedTiming);
     }
     status = success ? FlashStatus::Success : FlashStatus::Failed;
     activePulse = false;
