@@ -33,6 +33,11 @@ constexpr uint32_t PrefetchLimit = 6u << 1;
 constexpr uint32_t WaitStates = (3u << 13) | (1u << 11) | (3u << 8);
 constexpr uint32_t Prefetch = (1u << 6) | (1u << 4);
 constexpr uint32_t PrefetchLimit = 2u << 1;
+#elif defined(MPC5676R)
+// E82 uses the stock 90 MHz platform timings. Port 1 stays unbuffered.
+constexpr uint32_t WaitStates = (2u << 13) | (1u << 11) | (2u << 8);
+constexpr uint32_t Prefetch = (1u << 6) | (1u << 4);
+constexpr uint32_t PrefetchLimit = 3u << 1;
 #endif
 
 inline uint32_t DisablePrefetch()
@@ -50,7 +55,7 @@ inline void PrepareClockChange()
     WriteTiming(ResetTiming);
 }
 
-inline void EnableFlashReads128MHz()
+inline void EnableFlashReads()
 {
     constexpr uint32_t settings = WaitStates | CorePrefetch | PrefetchLimit | BufferEnable;
     WriteTiming(settings);

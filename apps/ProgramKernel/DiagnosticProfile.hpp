@@ -30,7 +30,7 @@ inline constexpr DiagnosticProfile DiagnosticsConfig{
     .ramReadsWhileBusy = true,
     .reportEraseProgress = true,
 };
-#elif defined(MPC5566) || defined(MPC5674F)
+#elif defined(MPC5566) || defined(MPC5674F) || defined(MPC5676R)
 inline constexpr DiagnosticProfile DiagnosticsConfig{};
 #else
 #error Missing diagnostic profile

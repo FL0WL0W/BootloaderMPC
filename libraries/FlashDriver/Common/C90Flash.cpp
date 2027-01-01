@@ -25,7 +25,7 @@ uint32_t BigEndian(const uint8_t* bytes)
 }
 }
 
-// Both MPC5566 and MPC5674F latch a 64-bit flash bus transaction in ECSM.
+// The C90 devices latch a 64-bit flash bus transaction in ECSM.
 // Keep normal reads cheap and only enable reporting for a failed flash probe.
 extern "C" bool KernelReadWord(uint32_t address, uint32_t* value)
 {
@@ -46,7 +46,11 @@ extern "C" bool KernelReadWord(uint32_t address, uint32_t* value)
     Barrier();
     const uint8_t status = flags;
     if (status & FlashNoncorrectable) {
-        const uint32_t fault = faultAddress;
+        uint32_t fault = faultAddress;
+#ifdef MPC5676R
+        // FEAR captures physical addresses, while the tester uses packed offsets.
+        if (fault >= 0x840000 && fault < 0xe00000) fault -= 0x800000;
+#endif
         const uint32_t word = captured[(address >> 2) & 1u];
         if (!valid && (fault >> 3) == (address >> 3) && flags == status) {
             *value = word;
@@ -210,7 +214,7 @@ FlashStatus C90Flash::Poll()
     }
 
     block = FindBlock(address);
-    // MPC5674F high flash pairs one 16-byte page per array in each 32-byte line.
+    // Interleaved high flash pairs one 16-byte page per array in each 32-byte line.
     const bool paired = interleaved && mapping[block].area == Area::High;
     const uint32_t pageSize = interleaved && !paired ? 16u : 32u;
     const uint32_t pageLeft = pageSize - (address & (pageSize - 1));

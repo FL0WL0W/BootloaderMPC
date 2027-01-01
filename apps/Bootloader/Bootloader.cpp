@@ -7,6 +7,9 @@ using namespace mpc;
 #ifdef MPC5777C
 // BAM search order, MPC5777C reference manual table 51-6.
 constexpr Word FlashCandidates[] = {0x800000, 0x20000, 0x30000, 0, 0x10000};
+#elif defined(MPC5676R)
+// MPC5676R RM table 6-5.
+constexpr Word FlashCandidates[] = {0x20000, 0x30000, 0, 0x4000, 0x10000, 0x1c000};
 #else
 constexpr Word FlashCandidates[] = {0, 0x4000, 0x10000, 0x1c000, 0x20000, 0x30000};
 #endif
@@ -126,6 +129,16 @@ void RecordFailure(volatile BootContract& contract, FailureRecord& history,
     Sync();
 }
 
+constexpr bool IsFlashEntry(Word entry)
+{
+#ifdef MPC5676R
+    // Only the programming kernel translates packed offsets to the E82 flash window.
+    return entry < 0x40000 || (entry >= 0x840000 && entry < 0xe00000);
+#else
+    return entry < MPC_FLASH_END;
+#endif
+}
+
 struct Application {
     Word entry;
     unsigned short rchw;
@@ -142,7 +155,7 @@ Application FindApplication(IBoardSupport& board, ProgrammingReason& reason,
         Word header;
         Word entry;
         if (!ReadWord(candidate, &header) || ((header >> 16) & 0xffu) != 0x5a ||
-            !ReadWord(candidate + 4, &entry) || entry < 8 || entry >= MPC_FLASH_END ||
+            !ReadWord(candidate + 4, &entry) || entry < 8 || !IsFlashEntry(entry) ||
             (entry >= bootloaderRchw && entry - bootloaderRchw < imageSize) || (entry & 1u)) {
             continue;
         }

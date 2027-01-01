@@ -23,6 +23,12 @@ constexpr FlashBlock Blocks[] = {
     {0x00280000U, 0x00080000U},
     {0x00300000U, 0x00080000U},
     {0x00380000U, 0x00080000U},
+#ifdef MPC5676R
+    {0x00400000U, 0x00080000U},
+    {0x00480000U, 0x00080000U},
+    {0x00500000U, 0x00080000U},
+    {0x00580000U, 0x00080000U},
+#endif
 };
 constexpr BlockController Mapping[] = {
     {Area::Low, 0, 0},
@@ -45,8 +51,16 @@ constexpr BlockController Mapping[] = {
     {Area::High, 3, 0},
     {Area::High, 4, 0},
     {Area::High, 5, 0},
+#ifdef MPC5676R
+    {Area::High, 6, 0},
+    {Area::High, 7, 0},
+    {Area::High, 8, 0},
+    {Area::High, 9, 0},
+#endif
 };
-constinit C90Flash driver(Blocks, Mapping, 20, true);
+constexpr size_t BlockCount = sizeof(Blocks) / sizeof(Blocks[0]);
+static_assert(BlockCount == sizeof(Mapping) / sizeof(Mapping[0]));
+constinit C90Flash driver(Blocks, Mapping, BlockCount, true);
 }
 
 IFlashDriver& FlashDriver()

@@ -36,7 +36,7 @@ inline Word InitializeMpc5674fClock(Word referenceHz)
     Register(EnhancedSynthesizer2) = base | (original & FailureResets) | 1u;
     BusBarrier();
     if (!WaitForPll()) return 0;
-    c90::EnableFlashReads128MHz();
+    c90::EnableFlashReads();
     return 256000000u;
 }
 }

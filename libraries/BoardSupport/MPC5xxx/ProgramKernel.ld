@@ -1,12 +1,13 @@
 ENTRY(_start)
 INCLUDE Memory.ld
 INCLUDE KernelLayout.ld
+PROVIDE(__kernel_ram_end = 0x40020000);
 __board_support = __board_support_base;
 __boot_contract = __board_support_base - 128;
 
 MEMORY
 {
-    SRAM (rwx) : ORIGIN = __kernel_scratch_end, LENGTH = MIN(__kernel_sram_base + 64K, 0x40020000) - __kernel_scratch_end
+    SRAM (rwx) : ORIGIN = __kernel_scratch_end, LENGTH = MIN(__kernel_sram_base + 64K, __kernel_ram_end) - __kernel_scratch_end
 }
 
 SECTIONS

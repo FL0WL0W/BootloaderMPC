@@ -22,7 +22,7 @@ Word InitializeClock()
     Register(Fmpll) = settings | (original & FailureResets);
     BusBarrier();
     if (!WaitForPll()) return 0;
-    c90::EnableFlashReads128MHz();
+    c90::EnableFlashReads();
     return 128000000u;
 }
 

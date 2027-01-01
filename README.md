@@ -1,6 +1,6 @@
 # MPC bootloader
 
-Freestanding C++20 flash bootloader for the MPC5566, MPC5674F, MPC5777C and MPC56x.
+Freestanding C++20 flash bootloader for the MPC5566, MPC5674F, MPC5676R, MPC5777C and MPC56x.
 The first build downloads and compiles the pinned
 [FL0WL0W LLVM fork](https://github.com/FL0WL0W/llvm-project) in `build/_deps`.
 Install CMake 3.25 or newer, Git, GNU Make, Python 3, and a native C/C++
@@ -35,12 +35,13 @@ cross-compiler installation is needed.
 | `E39A` | MPC5566 | e200z6 |
 | `E38` | MPC56x | rcpu |
 | `E67` | MPC56x | rcpu |
+| [`E82` (experimental)](docs/e82-test.md) | MPC5676R | e200z7 |
 | `E92` | MPC5674F | e200z7 |
 | `E90` (bench testing pending) | MPC5777C | e200z7 |
 | `GPEC2A` | MPC5674F | e200z7 |
 
 Each board build copies its final binaries into `Release/` at the repository
-root. An all-board build produces 21 files. Building one board updates only
+root. An all-board build produces 24 files. Building one board updates only
 its three files.
 
 | File | Contents |
@@ -52,7 +53,7 @@ its three files.
 ### Standalone programming kernel
 
 Download `<board>-standalone-kernel.bin` to RAM and start execution at the
-same address. E90 requires a VLE entry and a tester that supports its RAM layout.
+same address. E82 and E90 require a VLE entry and a tester that supports its RAM layout.
 
 | Board | Load and entry address |
 |---|---|
@@ -60,6 +61,7 @@ same address. E90 requires a VLE entry and a tester that supports its RAM layout
 | E39A (E39 in the GUI) | `0x40008000` |
 | E78 | `0x40014000` |
 | E92, GPEC2A | `0x40010000` |
+| E82, complete VLE-prefixed binary | `0x40020000` |
 | E90, complete VLE-prefixed binary | `0x40008008` |
 
 The downloader must already provide writable, executable RAM at that address.
@@ -95,6 +97,12 @@ The bootloader copies just that kernel to the linked entry after the stub.
 Use the matching `<board>-program-kernel.elf` for kernel symbols.
 Rebuild both images together when board support changes.
 
+### E82 / MPC5676R bench build
+
+See the [E82 bench notes](docs/e82-test.md) for the stock watchdog dispatch,
+the VLE entry, the split flash mapping and the hardware checks still needed.
+The full bootloader image contains erased application and calibration space.
+
 ### E90 / MPC5777C bench build
 
 Load **`Release/Kernel-E90.bin`** at **`0x40008008`** and start there in VLE
@@ -126,12 +134,13 @@ a build in `build/` with Python's `unicorn` 2.1 package installed.
 Each build produces a compact `<board>-bootloader.bin` with the kernel
 payload immediately after the bootloader. Flash it at the default RCHW address
 `0x00004000` on E78, E39A, E92 and GPEC2A.
-E38 and E67 install at address zero.
+E82 installs at `0x00020000`. E38 and E67 install at address zero.
 
 | Board | Erase blocks occupied |
 |---|---|
 | E78 and E39A | One 48 KiB block starting at `0x00004000` |
 | E92 and GPEC2A | Two 16 KiB blocks starting at `0x00004000` and `0x00008000` |
+| E82 | Block 8, 64 KiB starting at `0x00020000` |
 | E90 | Block 6, 256 KiB starting at `0x00800000` |
 | E38 and E67 | First eight 8 KiB sectors starting at `0x00000000` |
 
@@ -142,7 +151,7 @@ installing a recovery stub.
 
 Each build also produces `<board>-Bootloader-Full.bin`. On E90 this is
 the 8 MiB main flash region based at `0x00800000`, excluding the low,
-mid and high blocks. The other boards use a raw image based at address zero. It is 3 MiB for E78 and E39A, 4 MiB for E92 and GPEC2A,
+mid and high blocks. E82 uses a packed 6 MiB image. The other boards use a raw image based at address zero. It is 3 MiB for E78 and E39A, 4 MiB for E92 and GPEC2A,
 and 2 MiB for E38 and E67. The
 full image contains the compact binary at the selected
 RCHW address and fills every other byte with `0xff`. Use the compact
@@ -180,12 +189,12 @@ must have priority when the device should run it on every reset.
   controls both the link address and binary placement. A custom driver keeps
   the selected board's layout.
 - `libraries/BoardSupport/MPC5xxx` holds the shared startup assembly, linker
-  scripts and hardware helpers for E78, E39A, E92, GPEC2A and E90.
+  scripts and hardware helpers for E78, E39A, E82, E92, GPEC2A and E90.
   `libraries/BoardSupport/MPC56x` provides the equivalent files for E38 and
   E67. Each board selects its SIU configuration in its own CMake file.
 - `libraries/IBoardSupport`, `libraries/IFlashDriver`, and `libraries/ICANDriver`
   provide the contracts as CMake interface libraries.
-- `libraries/CANDriver/FlexCAN` serves MPC5566 and MPC5674F.
+- `libraries/CANDriver/FlexCAN` serves MPC5566, MPC5674F and MPC5676R.
 - `libraries/CANDriver/MCAN` implements polled Classic CAN on MPC5777C.
 - `libraries/CANDriver/TouCAN` provides the polled standard-frame CAN driver
   for MPC56x.
@@ -205,7 +214,7 @@ then uses the same RAM-resident `IBoardSupport` instance for watchdog service an
 ## Programming kernel CAN driver
 
 `CANDriver_FlexCAN` uses the oscillator frequency from the boot API and
-the common mailbox registers of the MPC5566 and MPC5674F. The caller
+the common mailbox registers of the MPC5566, MPC5674F and MPC5676R. The caller
 configures the board's CAN pins and transceiver before initializing the
 controller. Select a module, an exact supported bitrate (125, 250, 500, or
 1000 kbit/s), and a standard or extended receive filter. The driver accepts
@@ -221,7 +230,7 @@ transfers. ISO-TP in the kernel must enforce block size and separation time.
 
 CMake selects the program kernel implementation and drivers by MCU.
 `MPC5xxx.cpp` defines the SRAM size, TLB entry count, and shadow regions
-for MPC5566 and MPC5674F. `MPC56x.cpp` handles E38 and E67, and
+for MPC5566, MPC5674F and MPC5676R. `MPC56x.cpp` handles E38 and E67, and
 `MPC5777C.cpp` handles E90.
 
 All boards use the same [UDS handler](apps/ProgramKernel/Diagnostics.cpp).
@@ -232,7 +241,7 @@ through `KernelSupport`. The flash driver validates program and erase
 requests. Run `bash tests/diagnostics.sh` with a host C++20 compiler to
 exercise ISO-TP and UDS responses for each MCU.
 
-MPC5566 and MPC5674F flash reads and hashes retry a faulting word with ECSM reporting
+MPC5566, MPC5674F and MPC5676R flash reads and hashes retry a faulting word with ECSM reporting
 enabled. A matching noncorrectable flash event supplies the corresponding
 32-bit half of the captured bus data. If recovery fails, the kernel returns
 four `0xFF` bytes. Flash programming checks require a successful direct read.
@@ -280,8 +289,8 @@ recovery. C90 and C55 flash writes use eight-byte alignment and require a confir
 for changed ECC units. MPC56x external flash writes use four-byte alignment. 
 On E90, RAM downloads cover the entire 512 KiB SRAM, including live kernel
 memory. Use only the reserved scratch range `0x40022000–0x40027FFF` for tests.
-On MPC5566 and MPC5674F, RAM downloads start at `0x40002000` and extend through
-`0x40007fff` on E39A/E78 or `0x4000ffff` on E92/GPEC2A. E78 places its
+On MPC5566, MPC5674F and MPC5676R, RAM downloads start at `0x40002000` and extend through
+`0x40007fff` on E39A/E78, `0x4000ffff` on E92/GPEC2A or `0x4001ffff` on E82. E78 places its
 zero-initialized buffers and stack at `0x40008000` below the 48 KiB image window.
 
 ## Application interface
@@ -340,7 +349,7 @@ A VLE application header selects the unsupported-application programming
 reason. On MPC56x, hardware reset vectors start the bootloader, which interprets the application RCHW in software.
 
 On MPC5566 and MPC5674F the bootloader leaves the platform SWT disabled and does not
-access its registers. MPC56x uses its internal software watchdog.
+access its registers. E82 services SWT_A when enabled. MPC56x uses its internal software watchdog.
 
 Set `MPC_BOARD_SUPPORT_SOURCE` to a source that publishes a statically initialized
 `IBoardSupport` instance in the RAM image. For example, inside `namespace mpc`:

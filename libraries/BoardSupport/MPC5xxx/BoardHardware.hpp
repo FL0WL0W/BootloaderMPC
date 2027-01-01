@@ -54,7 +54,7 @@ public:
         Word hid0;
         asm volatile("mfspr %0, 1008" : "=r"(hid0));
         constexpr Word TimeBaseEnable = 0x4000;
-#if defined(MPC5674F) || defined(MPC5777C)
+#if defined(MPC5674F) || defined(MPC5676R) || defined(MPC5777C)
         constexpr Word AlternateTimeBaseClock = 0x2000;
         if (hid0 & AlternateTimeBaseClock) {
             asm volatile("mtspr 1008, %0; isync" ::

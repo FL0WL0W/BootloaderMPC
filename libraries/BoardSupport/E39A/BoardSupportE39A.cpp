@@ -44,7 +44,7 @@ public:
             BusBarrier();
             if (!WaitForLock()) return;
         }
-        c90::EnableFlashReads128MHz();
+        c90::EnableFlashReads();
         timeBaseHz = systemClockHz = 128000000;
         DspiWatchdog::SetPad(93, 0x0604);
         DspiWatchdog::SetPad(94, 0x0504);

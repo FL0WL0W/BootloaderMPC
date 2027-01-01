@@ -1,7 +1,7 @@
     .section .startup,"ax"
     .globl _start
 _start:
-#include "Bridge.inc"
+#include "../MPC5xxx/Bridge.inc"
 BookEEntry:
     wrteei 0
     lis 3, 0xc000
